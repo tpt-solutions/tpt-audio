@@ -27,7 +27,7 @@ use serde_json::Value;
 
 use crate::device::{AudioDevice, Direction};
 use crate::stream::{DeviceReader, DeviceWriter, StreamConfig};
-use tpt_av_audio_utils::AudioError;
+use tpt_av_audio_utils::{AudioBuffer, AudioError};
 
 /// Linux PipeWire backend.
 pub struct PipewireBackend;
@@ -53,7 +53,7 @@ impl crate::backend::AudioBackend for PipewireBackend {
         device: &AudioDevice,
         config: StreamConfig,
     ) -> Result<Box<dyn DeviceWriter>, AudioError> {
-        PwCatWriter::spawn(Some(&device.id.0), config)
+        Ok(Box::new(PwCatWriter::spawn(Some(&device.id.0), config)?))
     }
 
     fn open_input_reader(
@@ -67,7 +67,7 @@ impl crate::backend::AudioBackend for PipewireBackend {
         } else {
             None
         };
-        PwCatReader::spawn(target, config)
+        Ok(Box::new(PwCatReader::spawn(target, config)?))
     }
 }
 
