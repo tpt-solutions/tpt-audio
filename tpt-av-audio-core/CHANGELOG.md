@@ -24,6 +24,9 @@ number).
 - Real-time safety audit: `tests/rt_safety.rs` counts heap allocations
   through a global allocator and asserts the render path is
   allocation-free.
+- `tests/real_time_harness.rs`: real-time-safety assertions for
+  `AudioGraph::process` (gain, pan, and fade nodes) through the shared
+  `tpt-av-test-benchmark` harness (dev-dependency, git).
 - Examples: `headless_render` (timeline JSON → WAV), `simple_player`
   (WAV → live playback), `mixer_demo` (synthesized multi-track mix).
 - Fixed: overlapping clips on the same track overwrote each other in the
@@ -35,6 +38,9 @@ number).
 - Dropped `hound` (Apache-2.0-only, no MIT alternative) in favor of a
   small in-house WAV decoder built on `tpt-av-audio-utils::wav`, used as
   the no-`cadence` fallback.
+- The `tpt-av-cadence-*` dependencies (behind `cadence`) now carry
+  `version = "0.1.0"` alongside their git source, so `cargo deny check bans`
+  no longer reports them as wildcard dependencies.
 
 ### Fixed
 - 24-bit WAV decoding (the no-`cadence` fallback path) scaled samples by

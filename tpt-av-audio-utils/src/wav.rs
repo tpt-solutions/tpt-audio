@@ -95,7 +95,9 @@ impl WavSample for i16 {
     fn write<W: Write>(self, w: &mut W, spec: &WavSpec) -> Result<(), AudioError> {
         match spec.bits_per_sample {
             16 => w.write_all(&self.to_le_bytes()).map_err(io_err),
-            bits => Err(decode_err(format!("cannot write i16 sample at {bits} bits"))),
+            bits => Err(decode_err(format!(
+                "cannot write i16 sample at {bits} bits"
+            ))),
         }
     }
 
@@ -119,7 +121,9 @@ impl WavSample for i32 {
             16 => w.write_all(&(self as i16).to_le_bytes()).map_err(io_err),
             24 => w.write_all(&self.to_le_bytes()[..3]).map_err(io_err),
             32 => w.write_all(&self.to_le_bytes()).map_err(io_err),
-            bits => Err(decode_err(format!("cannot write i32 sample at {bits} bits"))),
+            bits => Err(decode_err(format!(
+                "cannot write i32 sample at {bits} bits"
+            ))),
         }
     }
 
@@ -147,7 +151,9 @@ impl WavSample for f32 {
     fn write<W: Write>(self, w: &mut W, spec: &WavSpec) -> Result<(), AudioError> {
         match spec.bits_per_sample {
             32 => w.write_all(&self.to_le_bytes()).map_err(io_err),
-            bits => Err(decode_err(format!("cannot write f32 sample at {bits} bits"))),
+            bits => Err(decode_err(format!(
+                "cannot write f32 sample at {bits} bits"
+            ))),
         }
     }
 
@@ -196,11 +202,19 @@ impl<W: Write + Seek> WavWriter<W> {
 
         writer.write_all(b"fmt ").map_err(io_err)?;
         writer.write_all(&16u32.to_le_bytes()).map_err(io_err)?;
-        writer.write_all(&format_tag.to_le_bytes()).map_err(io_err)?;
-        writer.write_all(&spec.channels.to_le_bytes()).map_err(io_err)?;
-        writer.write_all(&spec.sample_rate.to_le_bytes()).map_err(io_err)?;
+        writer
+            .write_all(&format_tag.to_le_bytes())
+            .map_err(io_err)?;
+        writer
+            .write_all(&spec.channels.to_le_bytes())
+            .map_err(io_err)?;
+        writer
+            .write_all(&spec.sample_rate.to_le_bytes())
+            .map_err(io_err)?;
         writer.write_all(&byte_rate.to_le_bytes()).map_err(io_err)?;
-        writer.write_all(&block_align.to_le_bytes()).map_err(io_err)?;
+        writer
+            .write_all(&block_align.to_le_bytes())
+            .map_err(io_err)?;
         writer
             .write_all(&spec.bits_per_sample.to_le_bytes())
             .map_err(io_err)?;
@@ -313,8 +327,8 @@ impl<R: Read> WavReader<R> {
                     });
                 }
                 b"data" => {
-                    let spec = spec
-                        .ok_or_else(|| decode_err("WAV data chunk appeared before fmt chunk"))?;
+                    let spec =
+                        spec.ok_or_else(|| decode_err("WAV data chunk appeared before fmt chunk"))?;
                     if container_bytes == 0 {
                         return Err(decode_err("WAV header declares 0 block align"));
                     }

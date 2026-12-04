@@ -45,10 +45,10 @@ clack-host = "0.2"
 clack-extensions = { version = "0.2", features = ["clack-host", "params"] }
 
 # tpt-cadence codec crates (optional; permissive MIT OR Apache-2.0).
-tpt-av-cadence-core = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-core" }
-tpt-av-cadence-wav = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-wav" }
-tpt-av-cadence-aiff = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-aiff" }
-tpt-av-cadence-flac = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-flac" }
+tpt-av-cadence-core = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-core", version = "0.1.0" }
+tpt-av-cadence-wav = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-wav", version = "0.1.0" }
+tpt-av-cadence-aiff = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-aiff", version = "0.1.0" }
+tpt-av-cadence-flac = { git = "https://github.com/tpt-solutions/tpt-cadence", package = "tpt-av-cadence-flac", version = "0.1.0" }
 
 # Shared real-time test/benchmark harness (dev-dependency only).
 tpt-av-test-benchmark = { git = "https://github.com/tpt-solutions/tpt-av-test", package = "tpt-av-test-benchmark", default-features = false }

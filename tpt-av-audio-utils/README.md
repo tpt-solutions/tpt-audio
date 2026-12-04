@@ -23,9 +23,9 @@ underneath it.
 
 ## Why a WAV codec lives here
 
-This workspace's dependency policy requires every crate to offer an MIT
-license alternative (`deny.toml` only allows bare `Apache-2.0` never, only
-`MIT OR Apache-2.0` or better). The obvious crates.io WAV library, `hound`,
+This workspace's dependency policy requires every dependency to offer an MIT
+license alternative: `deny.toml` rejects Apache-2.0-only crates and accepts
+dual `MIT OR Apache-2.0` crates. The obvious crates.io WAV library, `hound`,
 is Apache-2.0-only, so [`wav`] exists to cover exactly the formats the
 engine produces and consumes (16-bit PCM render output, decode of common
 WAV files) without adding a dependency at all.

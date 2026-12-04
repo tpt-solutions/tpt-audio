@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # Full audit: licenses (deny.toml allow list), RustSec advisories,
-      # duplicate/wildcard bans, and dependency sources. See SECURITY.md.
+      # duplicate/wildcard bans, and dependency sources.
       - name: cargo-deny (licenses, advisories, bans, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
 

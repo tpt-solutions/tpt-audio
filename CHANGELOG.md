@@ -45,10 +45,10 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
     `DecodePool`, lock-free `SpscRing` handoff.
   - **`tpt-cadence` integration** (behind the `cadence` feature): decodes
     WAV, AIFF, and FLAC through the cadence codec suite's real-time-safe
-    `Decoder` contract, dispatched via the `DecodeRegistry`. cadence is
-    wired through path dependencies on a sibling checkout until its codec
-    crates are pushed to GitHub; without the feature, WAV decodes via the
-    built-in hound fallback so CI and fresh clones build.
+    `Decoder` contract, dispatched via the `DecodeRegistry`. The cadence
+    codec crates are git dependencies on the `tpt-cadence` repository,
+    pinned to `version = "0.1.0"`; without the feature, WAV decodes via the
+    built-in fallback so CI and fresh clones build.
   - Real-time safety audit: `tests/rt_safety.rs` counts heap allocations
     through a global allocator and asserts the render path is
     allocation-free.
@@ -89,7 +89,9 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   advisories and source restrictions in `cargo-deny` (new `security` CI
   job), `#![forbid(unsafe_code)]` on utils/timeline/plugin, explicit
   unsafe-block contracts in the WASAPI backend, MSRV (1.75) CI job,
-  Dependabot for Actions, and `CONTRIBUTING.md`.
+  Dependabot for Actions, and `CONTRIBUTING.md`. Unsafe policy: `#![forbid(unsafe_code)]`
+  on utils and timeline, `#![deny(unsafe_code)]` on plugin (its CLAP library-loading
+  FFI call site is the single documented exception).
 
 ### Added — crossfades, undo, musical time
 - **Crossfades**: `FadeCurve` (linear/equal-power) per clip fade with the
@@ -110,6 +112,9 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 - `deny.toml` (cargo-deny): permissive-only dependency policy; GPL-2.0,
   GPL-3.0, LGPL-2.1/3.0, AGPL-3.0, and MPL-2.0 are denied (plus
   `Unicode-3.0` allowed for `unicode-ident`, a transitive serde dependency).
+- CLAP plugin hosting (`tpt-av-audio-plugin`, `clap` feature): `ClapPluginNode`
+  loads `.clap` bundles via `clack-host` and is adapted onto the engine graph
+  through the `tpt-av-audio` facade's `clap` feature.
 - CI: new `licenses` job running cargo-deny; CI now also triggers on the
   `master` branch.
 - Workspace: `[workspace.package]` (version 0.1.0, edition 2021, license
@@ -134,6 +139,10 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   full scale. Pre-existing under `hound` too (it also returns the raw
   24-bit magnitude, not the full `i32` range); found and fixed while
   replacing `hound`, with a new regression test in `tpt-av-audio-core::decode`.
+- `cargo deny check bans` failed in CI with `wildcard` errors: the
+  `tpt-av-cadence-*` git dependencies had no version requirement, which
+  cargo-deny treats as a wildcard (`allow-wildcard-paths` only covers path
+  dependencies). They now carry `version = "0.1.0"`; the lock file is unchanged.
 
 ### Retired (split into [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer))
 - `core`, `gui`, `desktop` — the router app (egui UI, presets, i18n,
@@ -145,13 +154,16 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   workspace.
 
 ### Known limitations
-- `tpt-cadence` integration is blocked upstream (the repository is
-  spec-only today); WAV decoding covers the gap via the decoder registry.
+- The `tpt-cadence` codec crates are git dependencies, not crates.io
+  releases, so the crates that depend on them (`tpt-av-audio-core`,
+  `tpt-av-audio`) cannot be published to crates.io yet. Without the
+  `cadence` feature, WAV decoding uses the built-in fallback.
 - PipeWire stream playback/capture is pending the native `pipewire-rs`
   port; enumeration works.
 - CoreAudio and Archon backends are stubs.
-- Plugin hosting (CLAP via `clack-host`, VST3) is future work; `nih-plug`
-  cannot provide hosting (it is a plugin *development* framework).
+- VST3 is not supported (license conflict); `nih-plug` cannot provide
+  hosting (it is a plugin *development* framework). CLAP hosting is
+  implemented behind the `clap` feature.
 - The Archon zero-copy IPC prototype remains blocked on the upstream API.
 
 ## [1.0.0] — Router app (archived)

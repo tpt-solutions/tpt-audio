@@ -52,8 +52,7 @@ Core tenets:
 3. **Clean thread boundaries** — Main Thread mutates state and decodes;
    Audio Thread only reads lock-free snapshots and mixes.
 4. **Permissive-only, audited dependencies** — `cargo-deny` in CI denies
-   GPL/LGPL/AGPL/MPL, RustSec advisories, and non-crates.io sources (see
-   [SECURITY.md](SECURITY.md)).
+   GPL/LGPL/AGPL/MPL, RustSec advisories, and non-crates.io sources.
 5. **Composable crates** — start with the one-crate facade or pick individual layers.
 
 ## Ecosystem
@@ -118,12 +117,11 @@ cargo run -p tpt-av-audio --example play_file -- demo.wav
 cargo run -p tpt-av-audio --example hello_render
 ```
 
-See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough and
-[CONTRIBUTING.md](CONTRIBUTING.md) for the project rules (real-time safety,
-dependency policy).
+See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough. To report issues
+or request features, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
 Dual-licensed under [MIT](LICENSE-MIT) OR [Apache-2.0](LICENSE-APACHE).
-Contributions are accepted under the same terms and must not introduce
-copyleft (GPL/LGPL/AGPL/MPL) dependencies.
+Pull requests are not accepted; please open an issue instead (see
+[CONTRIBUTING.md](CONTRIBUTING.md)).
