@@ -8,6 +8,12 @@ number).
 ## [0.2.0] — Unreleased
 
 ### Added
+- CLAP hosting: note input (`HostedPlugin::note_on`/`note_off`) and
+  sample-accurate parameter changes (`set_parameter_at`), with events queued
+  in frame-offset order. `ClapPluginNode` now stops and deactivates the
+  plugin on drop instead of leaking it.
+- `discovery` module: CLAP search paths (`CLAP_PATH` plus the Windows, macOS
+  and Linux defaults) and a bundle scanner for `.clap` entries.
 - Initial release as part of the `tpt-av-audio-*` engine workspace pivot:
   the hosting foundation — `HostedPlugin` trait, `ParameterSet`/
   `ParameterInfo`, envelope-driven `ParameterAutomation` (clip-local or

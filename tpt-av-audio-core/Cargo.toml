@@ -26,8 +26,10 @@ tpt-av-cadence-flac = { workspace = true, optional = true }
 
 [features]
 # Decode through the tpt-cadence codec suite (GitHub git dependency): WAV,
-# AIFF, and FLAC via cadence's real-time-safe decoders. Without this
-# feature, WAV decoding falls back to the built-in, dependency-free decoder.
+# AIFF, and FLAC via cadence's real-time-safe decoders. On by default. Without
+# it (`default-features = false`), WAV decoding falls back to the built-in,
+# dependency-free decoder and AIFF/FLAC are unavailable.
+default = ["cadence"]
 cadence = [
     "dep:tpt-av-cadence-core",
     "dep:tpt-av-cadence-wav",

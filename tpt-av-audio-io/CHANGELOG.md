@@ -8,6 +8,7 @@ number).
 ## [0.2.0] — Unreleased
 
 ### Added
+- CoreAudio backend (macOS): AUHAL playback and capture with HAL device enumeration, replacing the stub. Uses a lock-free `SampleRing` between the driver thread and the audio callback. Type-checked and clippy-clean for `x86_64-apple-darwin`; not yet run on macOS hardware.
 - Initial release as part of the `tpt-av-audio-*` engine workspace pivot,
   implementing the spec2 §4.3 surface (`AudioDevice`, streams,
   `enumerate_devices()`):

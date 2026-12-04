@@ -13,14 +13,19 @@
 //! at runtime; `TPT_AUDIO_BACKEND=null` forces the null backend (useful in CI
 //! and tests).
 
-// Unsafe code is confined to the WASAPI backend (COM interop; every call
-// site documents its invariants). The PipeWire backend is unsafe-free.
+// Unsafe code is confined to the WASAPI backend (COM interop) and the CoreAudio
+// backend (AudioUnit/HAL FFI and render callbacks); every call site documents
+// its invariants. The PipeWire backend is unsafe-free.
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod backend;
 pub mod device;
 pub mod router;
 pub mod stream;
+
+// Lock-free sample ring for the CoreAudio backend. Built elsewhere only for its unit tests.
+#[cfg(any(target_os = "macos", test))]
+pub(crate) mod ring;
 
 pub use backend::{null::NullBackend, AudioBackend};
 pub use device::{default_output_device, enumerate_devices, AudioDevice, DeviceId, Direction};

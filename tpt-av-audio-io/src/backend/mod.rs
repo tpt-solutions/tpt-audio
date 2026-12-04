@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | [`wasapi`] | Windows | Shared-mode render/capture (ported from the old `platform-windows` crate) |
 //! | [`pipewire`] | Linux | Enumeration via `pw-dump`; streams via `pw-cat` (native `pipewire-rs` is the future upgrade) |
-//! | [`coreaudio`] | macOS | Stub — implementation pending |
+//! | [`coreaudio`] | macOS | AUHAL playback and capture; HAL device enumeration |
 //! | [`archon`] | Archon | Research-gated stub (blocked on `tpt-archon-bridge`) |
 //! | [`NullBackend`] | all | Test/CI sink, no OS dependency |
 
@@ -74,9 +74,7 @@ pub fn default_backend() -> Result<Box<dyn AudioBackend>, AudioError> {
 
     #[cfg(target_os = "macos")]
     {
-        Err(AudioError::Unsupported(
-            "CoreAudio backend is not yet implemented; use TPT_AUDIO_BACKEND=null".into(),
-        ))
+        Ok(Box::new(coreaudio::CoreAudioBackend::new()?))
     }
 
     #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]

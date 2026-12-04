@@ -32,6 +32,7 @@ pub mod automation;
 pub mod bus;
 #[cfg(feature = "clap")]
 pub mod clap_host;
+pub mod discovery;
 pub mod parameter;
 
 pub use automation::ParameterAutomation;
@@ -54,6 +55,21 @@ pub trait HostedPlugin: Send {
 
     /// Called by the host before the next block when parameters changed.
     fn set_parameter(&mut self, id: ParameterId, value: f32);
+
+    /// Like [`set_parameter`](Self::set_parameter), but the change takes
+    /// effect at `frame_offset` frames into the next block. The default
+    /// ignores the offset and applies the change at the start of the block.
+    fn set_parameter_at(&mut self, id: ParameterId, value: f32, frame_offset: u32) {
+        let _ = frame_offset;
+        self.set_parameter(id, value);
+    }
+
+    /// Starts a note (instrument plugins). Effects have no note input, so
+    /// the default ignores it. `velocity` is normalised to `0.0..=1.0`.
+    fn note_on(&mut self, _channel: u8, _key: u8, _velocity: f32) {}
+
+    /// Releases a note (instrument plugins). The default ignores it.
+    fn note_off(&mut self, _channel: u8, _key: u8, _velocity: f32) {}
 
     /// Processes one buffer (allocation-free, lock-free, panic-free).
     fn process(&mut self, buffer: &mut AudioBuffer) -> Result<(), AudioError>;

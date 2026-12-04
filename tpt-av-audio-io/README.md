@@ -14,7 +14,7 @@ that get a mixed buffer out to real hardware.
 | :--- | :--- | :--- |
 | Windows | WASAPI | Shared-mode render/capture, `AUTOCONVERTPCM` format adaptation, loopback capture of output devices, lazy per-thread COM init. **Verified live on Windows hardware.** Unsafe code is confined to this backend's COM interop; every call site documents its invariants. |
 | Linux | PipeWire | Device enumeration via `pw-dump`; playback/capture via `pw-cat` raw f32 pipes (`PwCatWriter`/`PwCatReader`). A native `pipewire-rs` port is the planned upgrade. Unsafe-free. |
-| macOS | CoreAudio | Stub — new surface, not yet implemented. |
+| macOS | CoreAudio | AUHAL playback and capture (`AudioUnit` render/input callbacks) with HAL device enumeration. Hand-declared FFI, no bindgen. **Not yet verified on macOS hardware**; type-checked and clippy-clean for `x86_64-apple-darwin`. Loopback capture of output devices is unsupported. |
 | — | Archon | Research-gated capability-broker stub; blocked on an upstream API that isn't public yet. |
 | Any | [`NullBackend`] | Dependency-free sink for tests and CI. Force it with `TPT_AUDIO_BACKEND=null`. |
 

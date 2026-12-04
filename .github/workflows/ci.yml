@@ -10,7 +10,7 @@ jobs:
   build-and-test:
     strategy:
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -31,6 +31,56 @@ jobs:
 
       - name: Test
         run: cargo test --all
+
+  # Real OS audio backends. The Linux job starts PipeWire with a null sink so
+  # the backend has a device to talk to; macOS uses CoreAudio on the runner.
+  os-audio:
+    name: OS audio backend (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TPT_AUDIO_OS_TESTS: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Install PipeWire (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pipewire pipewire-bin wireplumber
+
+      - name: Start PipeWire with a null sink (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          setsid pipewire > "$RUNNER_TEMP/pipewire.log" 2>&1 &
+          setsid wireplumber > "$RUNNER_TEMP/wireplumber.log" 2>&1 &
+          for i in $(seq 1 30); do pw-cli info 0 >/dev/null 2>&1 && break; sleep 1; done
+          pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=ci-null media.class=Audio/Sink object.linger=true audio.position=[FL FR] }'
+          for i in $(seq 1 15); do pw-dump | grep -q ci-null && break; sleep 1; done
+          pw-dump | grep -q ci-null || { echo "null sink not created"; cat "$RUNNER_TEMP/pipewire.log"; exit 1; }
+
+      - name: Clippy (io crate, macOS)
+        if: matrix.os == 'macos-latest'
+        run: cargo clippy -p tpt-av-audio-io -- -D warnings
+
+      - name: Unit tests (io crate)
+        run: cargo test -p tpt-av-audio-io
+
+      - name: OS backend smoke tests
+        env:
+          TPT_AUDIO_EXPECT_DEVICE: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
+        run: cargo test -p tpt-av-audio-io --test os_backend -- --nocapture
 
   cadence:
     strategy:

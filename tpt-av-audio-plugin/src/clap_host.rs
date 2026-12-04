@@ -7,26 +7,20 @@
 //! itself an `unsafe fn` for exactly that reason. Everything past that
 //! loading boundary is `clack-host`'s own safe API.
 //!
-//! ## Scope (v1)
+//! ## Scope
 //!
-//! This is a minimal CLAP audio-effect host, not a full DAW-grade
-//! integration:
-//! - Audio-effect plugins only (fixed channel count, in ⇄ out through the
-//!   same [`AudioBuffer`], one audio port each side). Instruments/note input
-//!   are out of scope: [`HostedPlugin`] has no MIDI/note event surface yet.
-//! - Parameters are applied per-block ([`set_parameter`](ClapPluginNode::set_parameter)
-//!   queues an event flushed at the start of the next [`process`](ClapPluginNode::process)
-//!   call), not sample-accurate.
-//! - Plugin bundles are loaded from an explicit path; no per-OS CLAP plugin
-//!   directory scanning.
+//! - Audio-effect and instrument plugins, one audio port per side, with the
+//!   channel count fixed at load time. Note input goes through
+//!   [`HostedPlugin::note_on`] / [`HostedPlugin::note_off`].
+//! - Parameter changes and notes are queued from the main thread and handed
+//!   to the plugin sorted by frame offset. [`HostedPlugin::set_parameter_at`]
+//!   gives sample-accurate placement within the next block.
+//! - Plugin bundles are loaded from an explicit path. Use
+//!   [`discovery`](crate::discovery) to find candidates in the standard
+//!   CLAP directories.
+//! - Dropping a [`ClapPluginNode`] stops and deactivates the plugin on the
+//!   thread that drops it. Do not drop it on the audio thread.
 //! - GUI hosting is not implemented.
-//! - `PluginInstance` (the main-thread handle) is intentionally dropped
-//!   once its [`StartedPluginAudioProcessor`] has been obtained: clack-host
-//!   documents this as a safe, non-UB leak of the plugin's resources (see
-//!   `PluginInstance`'s `Drop` impl), since the processor's `Arc` keeps the
-//!   instance's state alive for as long as it is used. Proper deactivation
-//!   requires shipping the processor back to the main thread, which this
-//!   engine's node lifecycle does not yet support — tracked as a follow-up.
 
 #![allow(unsafe_code)]
 
@@ -34,12 +28,17 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use clack_extensions::params::{ParamInfoBuffer, PluginParams};
-use clack_host::events::event_types::ParamValueEvent;
+use clack_host::events::event_types::{NoteOffEvent, NoteOnEvent, ParamValueEvent};
+use clack_host::events::Match;
 use clack_host::prelude::*;
 use tpt_av_audio_utils::{AudioBuffer, AudioError};
 
 use crate::parameter::{ParameterId, ParameterInfo};
 use crate::HostedPlugin;
+
+/// Upper bound on events queued between two `process` calls. Events past
+/// this are dropped (and counted) rather than allocating on the audio thread.
+const EVENT_CAPACITY: usize = 1_024;
 
 /// Minimal CLAP host callback set: only fetches the plugin's `params`
 /// extension during initialization, and otherwise does nothing.
@@ -69,12 +68,106 @@ impl HostHandlers for ClapHost {
     type AudioProcessor<'a> = ();
 }
 
-/// A loaded, activated CLAP audio-effect plugin, adapted to [`HostedPlugin`].
+/// One queued plugin event. Stored by value so queueing never allocates on
+/// the audio thread.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum QueuedEvent {
+    Param {
+        id: u32,
+        value: f64,
+    },
+    NoteOn {
+        channel: u16,
+        key: u16,
+        velocity: f64,
+    },
+    NoteOff {
+        channel: u16,
+        key: u16,
+        velocity: f64,
+    },
+}
+
+/// Events waiting for the next `process` call, kept sorted by frame offset
+/// as CLAP requires. Insertion happens on the main thread; the audio thread
+/// only reads the sorted list.
+#[derive(Debug)]
+struct EventQueue {
+    entries: Vec<(u32, QueuedEvent)>,
+    capacity: usize,
+    dropped: usize,
+}
+
+impl EventQueue {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+            capacity,
+            dropped: 0,
+        }
+    }
+
+    /// Queues `event` at `time` frames into the block. Stable: events with
+    /// the same time keep their queueing order.
+    fn push(&mut self, time: u32, event: QueuedEvent) {
+        if self.entries.len() >= self.capacity {
+            self.dropped += 1;
+            return;
+        }
+        let at = self.entries.partition_point(|(t, _)| *t <= time);
+        self.entries.insert(at, (time, event));
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    /// Writes the queued events, in time order, into a CLAP event buffer.
+    /// Events with an invalid id (not representable by CLAP) are skipped.
+    fn fill(&self, out: &mut EventBuffer) {
+        for &(time, event) in &self.entries {
+            match event {
+                QueuedEvent::Param { id, value } => {
+                    if let Some(clap_id) = ClapId::from_raw(id) {
+                        out.push(&ParamValueEvent::new(
+                            time,
+                            clap_id,
+                            Pckn::match_all(),
+                            value,
+                        ));
+                    }
+                }
+                QueuedEvent::NoteOn {
+                    channel,
+                    key,
+                    velocity,
+                } => out.push(&NoteOnEvent::new(
+                    time,
+                    Pckn::new(0u16, channel, key, Match::All),
+                    velocity,
+                )),
+                QueuedEvent::NoteOff {
+                    channel,
+                    key,
+                    velocity,
+                } => out.push(&NoteOffEvent::new(
+                    time,
+                    Pckn::new(0u16, channel, key, Match::All),
+                    velocity,
+                )),
+            }
+        }
+    }
+}
+
+/// A loaded, activated CLAP plugin, adapted to [`HostedPlugin`].
 pub struct ClapPluginNode {
-    // Kept alive for as long as the processor needs the dynamic library
-    // mapped; the `PluginInstance` itself is not retained (see module docs).
+    // Declared before `_entry` so the instance is torn down while the
+    // library is still mapped. Field drop order is declaration order.
+    instance: Option<PluginInstance<ClapHost>>,
+    processor: Option<StartedPluginAudioProcessor<ClapHost>>,
+    // Kept alive for as long as the instance needs the dynamic library mapped.
     _entry: PluginEntry,
-    processor: StartedPluginAudioProcessor<ClapHost>,
     name: String,
     parameters: Vec<ParameterInfo>,
     channels: u16,
@@ -83,15 +176,15 @@ pub struct ClapPluginNode {
     output_ports: AudioPorts,
     scratch_in: Vec<Vec<f32>>,
     scratch_out: Vec<Vec<f32>>,
-    pending_events: EventBuffer,
+    queue: EventQueue,
+    input_events: EventBuffer,
     output_events: EventBuffer,
     steady_time: u64,
 }
 
 impl ClapPluginNode {
     /// Loads the first plugin exposed by the `.clap` bundle at `path`,
-    /// activates it as a `channels`-channel audio effect, and starts
-    /// processing.
+    /// activates it as a `channels`-channel plugin, and starts processing.
     ///
     /// # Safety-adjacent note
     ///
@@ -159,8 +252,9 @@ impl ClapPluginNode {
             .map_err(|_| AudioError::Backend("clap: failed to start processing".to_string()))?;
 
         Ok(Self {
+            instance: Some(instance),
+            processor: Some(processor),
             _entry: entry,
-            processor,
             name,
             parameters,
             channels,
@@ -169,10 +263,16 @@ impl ClapPluginNode {
             output_ports: AudioPorts::with_capacity(channels as usize, 1),
             scratch_in: vec![vec![0.0; max_block_frames]; channels as usize],
             scratch_out: vec![vec![0.0; max_block_frames]; channels as usize],
-            pending_events: EventBuffer::new(),
-            output_events: EventBuffer::new(),
+            queue: EventQueue::with_capacity(EVENT_CAPACITY),
+            input_events: EventBuffer::with_capacity(EVENT_CAPACITY),
+            output_events: EventBuffer::with_capacity(EVENT_CAPACITY),
             steady_time: 0,
         })
+    }
+
+    /// Number of events dropped because the queue was full since load.
+    pub fn dropped_events(&self) -> usize {
+        self.queue.dropped
     }
 
     /// Queries the plugin's `params` extension (if any) and returns its
@@ -224,6 +324,29 @@ impl ClapPluginNode {
             }
         }
     }
+
+    fn queue_time(&self, frame_offset: u32) -> u32 {
+        let last = self.max_block_frames.saturating_sub(1) as u32;
+        frame_offset.min(last)
+    }
+}
+
+// SAFETY: the node is moved to the audio thread, so it must be `Send`. The
+// only main-thread-bound piece is `instance`, which is touched solely in
+// `Drop`; `processor` is the part used on the audio thread and is `Send` by
+// clack's own contract. Callers must therefore drop a `ClapPluginNode` on the
+// thread that loaded it (the main thread), never concurrently with processing.
+// clack-host makes the same argument for `PluginInstanceInner`.
+unsafe impl Send for ClapPluginNode {}
+
+impl Drop for ClapPluginNode {
+    fn drop(&mut self) {
+        // Stop processing, then deactivate. `deactivate` needs the processor
+        // handle back, which is why both halves are kept until now.
+        if let (Some(processor), Some(instance)) = (self.processor.take(), self.instance.as_mut()) {
+            instance.deactivate(processor.stop_processing());
+        }
+    }
 }
 
 impl HostedPlugin for ClapPluginNode {
@@ -236,11 +359,40 @@ impl HostedPlugin for ClapPluginNode {
     }
 
     fn set_parameter(&mut self, id: ParameterId, value: f32) {
-        let Some(clap_id) = ClapId::from_raw(id.0) else {
-            return;
-        };
-        let event = ParamValueEvent::new(0, clap_id, Pckn::match_all(), f64::from(value));
-        self.pending_events.push(&event);
+        self.set_parameter_at(id, value, 0);
+    }
+
+    fn set_parameter_at(&mut self, id: ParameterId, value: f32, frame_offset: u32) {
+        let time = self.queue_time(frame_offset);
+        self.queue.push(
+            time,
+            QueuedEvent::Param {
+                id: id.0,
+                value: f64::from(value),
+            },
+        );
+    }
+
+    fn note_on(&mut self, channel: u8, key: u8, velocity: f32) {
+        self.queue.push(
+            0,
+            QueuedEvent::NoteOn {
+                channel: u16::from(channel),
+                key: u16::from(key),
+                velocity: f64::from(velocity),
+            },
+        );
+    }
+
+    fn note_off(&mut self, channel: u8, key: u8, velocity: f32) {
+        self.queue.push(
+            0,
+            QueuedEvent::NoteOff {
+                channel: u16::from(channel),
+                key: u16::from(key),
+                velocity: f64::from(velocity),
+            },
+        );
     }
 
     fn process(&mut self, buffer: &mut AudioBuffer) -> Result<(), AudioError> {
@@ -253,6 +405,10 @@ impl HostedPlugin for ClapPluginNode {
         let frames = buffer.frames.min(self.max_block_frames);
 
         Self::deinterleave(buffer, &mut self.scratch_in, frames);
+
+        self.input_events.clear();
+        self.queue.fill(&mut self.input_events);
+        self.queue.clear();
 
         let input_audio = self.input_ports.with_input_buffers([AudioPortBuffer {
             latency: 0,
@@ -269,10 +425,14 @@ impl HostedPlugin for ClapPluginNode {
             ),
         }]);
 
-        let input_events = self.pending_events.as_input();
+        let input_events = self.input_events.as_input();
         let mut output_events = self.output_events.as_output();
 
-        self.processor
+        let processor = self
+            .processor
+            .as_mut()
+            .ok_or_else(|| AudioError::Backend("clap: plugin already deactivated".into()))?;
+        processor
             .process(
                 &input_audio,
                 &mut output_audio,
@@ -283,7 +443,6 @@ impl HostedPlugin for ClapPluginNode {
             )
             .map_err(|e| AudioError::Backend(format!("clap: process failed: {e}")))?;
 
-        self.pending_events.clear();
         self.output_events.clear();
         self.steady_time = self.steady_time.wrapping_add(frames as u64);
 
@@ -330,5 +489,39 @@ mod tests {
         let mut scratch = vec![vec![9.0; 4]; 1];
         ClapPluginNode::deinterleave(&buffer, &mut scratch, 2);
         assert_eq!(scratch[0], [1.0, 2.0, 9.0, 9.0]);
+    }
+
+    fn note(key: u16) -> QueuedEvent {
+        QueuedEvent::NoteOn {
+            channel: 0,
+            key,
+            velocity: 1.0,
+        }
+    }
+
+    #[test]
+    fn queue_keeps_events_sorted_by_time_and_stable() {
+        let mut q = EventQueue::with_capacity(8);
+        q.push(10, note(1));
+        q.push(2, note(2));
+        q.push(10, note(3));
+        q.push(5, note(4));
+        let times: Vec<u32> = q.entries.iter().map(|(t, _)| *t).collect();
+        assert_eq!(times, vec![2, 5, 10, 10]);
+        // Equal times keep queueing order.
+        assert_eq!(q.entries[2].1, note(1));
+        assert_eq!(q.entries[3].1, note(3));
+    }
+
+    #[test]
+    fn queue_drops_and_counts_past_capacity() {
+        let mut q = EventQueue::with_capacity(2);
+        q.push(0, note(1));
+        q.push(0, note(2));
+        q.push(0, note(3));
+        assert_eq!(q.entries.len(), 2);
+        assert_eq!(q.dropped, 1);
+        q.clear();
+        assert!(q.entries.is_empty());
     }
 }

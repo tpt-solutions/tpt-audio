@@ -126,20 +126,21 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   as a fixed-channel audio effect, snapshots its `params` extension into
   `ParameterInfo`, and bridges `AudioBuffer`'s interleaved layout to CLAP's
   per-channel buffers via pre-allocated scratch (allocation-free `process`).
-  `set_parameter` queues a `ParamValueEvent`, flushed per block (not
-  sample-accurate — a later enhancement). `#![forbid(unsafe_code)]` on the
+  `set_parameter` and `set_parameter_at(frame)` queue `ParamValueEvent`s
+  sorted by frame offset (sample-accurate placement within a block). Note
+  input: `note_on`/`note_off` queue `NoteOnEvent`/`NoteOffEvent`. Plugin
+  discovery: `discovery::search_paths` (CLAP_PATH plus the per-OS defaults)
+  and `discovery::scan`. Dropping the node stops and deactivates the plugin
+  on the thread that loaded it, replacing the earlier intentional leak. `#![forbid(unsafe_code)]` on the
   crate was narrowed to `#![deny(unsafe_code)]` + a scoped `#[allow]` on
   this one module, since loading a `.clap` dynamic library is inherently
   unsafe (documented in the module's doc comment). `HostedPluginAdapter` in
   the umbrella crate (`tpt-av-audio/src/plugin_bridge.rs`) wraps any
   `HostedPlugin` as an `AudioNode` for the core graph — lives in the
   umbrella crate, not `tpt-av-audio-core`, to avoid a core→plugin-crate
-  dependency. No MIDI/note input, no plugin directory scanning, no GUI
-  hosting, and no graceful deactivation-on-drop yet (the `PluginInstance`
-  main-thread handle is intentionally dropped once the `Send`-able
-  `StartedPluginAudioProcessor` is obtained — a documented, non-UB leak
-  per clack-host's own `Drop` impl, not full lifecycle management) — all
-  tracked as follow-ups. CI: `clap` feature job in `.github/workflows/ci.yml`
+  dependency. Still open: GUI hosting, and sample-accurate events are
+  verified only by unit tests (no real plugin binary is exercised in CI).
+  Dropping a `ClapPluginNode` must happen on the loading thread. CI: `clap` feature job in `.github/workflows/ci.yml`
   (stable toolchain only — clack-host's MSRV 1.85 exceeds this workspace's
   1.75 floor, so it's excluded from the `msrv` job).
 - [x] Plugin parameter automation (ties into `Envelope` model — clip-local or session time base)
@@ -227,4 +228,4 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 - ~~`tpt-cadence` repo availability is an external blocker for Phase 4~~ — **resolved:** pushed to GitHub, now a git dependency; opus/aac/mp3/vorbis codecs remain in progress upstream but are outside this repo's scope
 - `platform-archon` was research-gated/blocked upstream even in the old repo — **still blocked**; the capability model survives in `tpt-av-audio-io/src/backend/archon.rs`
 - PipeWire stream playback/capture needs the native `pipewire-rs` port (enumeration works via `pw-dump`)
-- CoreAudio backend is a stub until a macOS implementation (AUHAL) lands
+- CoreAudio backend is implemented (AUHAL) but not yet run on macOS hardware; loopback capture is unsupported

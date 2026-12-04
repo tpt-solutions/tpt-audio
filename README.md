@@ -73,7 +73,7 @@ tpt-av-audio-io (routes the final buffer to OS audio hardware)
 | [`tpt-av-audio-utils`](tpt-av-audio-utils) | Shared types: samples, interleaved `AudioBuffer` (with peak/RMS meters), time math, `AudioError` |
 | [`tpt-av-audio-timeline`](tpt-av-audio-timeline) | Pure data model: `Session`/`Track`/`Clip`/`Envelope`, undoable edits, `Session::save`/`load` JSON documents |
 | [`tpt-av-audio-core`](tpt-av-audio-core) | Real-time engine: `AudioGraph`, `TrackMixer`, `TimelineRenderer`, DSP, lock-free `TimelineState`, asset caches, cadence-backed decoding |
-| [`tpt-av-audio-io`](tpt-av-audio-io) | OS I/O: device enumeration + streams; WASAPI (Windows), PipeWire (Linux, `pw-dump` + `pw-cat` streams), CoreAudio (stub), Archon (research) |
+| [`tpt-av-audio-io`](tpt-av-audio-io) | OS I/O: device enumeration + streams; WASAPI (Windows), PipeWire (Linux, `pw-dump` + `pw-cat` streams), CoreAudio (AUHAL, not yet verified on macOS hardware), Archon (research) |
 | [`tpt-av-audio-plugin`](tpt-av-audio-plugin) | Hosting foundation: parameters, envelope-driven automation, buses, side-chaining, CLAP hosting via `clack-host` (`clap` feature; VST3 will not be supported — license conflict) |
 
 ## Quickstart

@@ -8,6 +8,8 @@ number).
 ## [0.2.0] — Unreleased
 
 ### Added
+- `cadence` (AIFF/FLAC/WAV via tpt-cadence) is now a default feature, so
+  AIFF and FLAC decode out of the box. Disable with `default-features = false`.
 - Initial release as part of the `tpt-av-audio-*` engine workspace pivot:
   `AudioGraph`/`AudioNode` (topologically ordered, real-time safe),
   `TrackMixer` (balance-law pan, mute, solo), built-in DSP (gain,
