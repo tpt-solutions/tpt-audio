@@ -67,8 +67,35 @@ jobs:
           setsid wireplumber > "$RUNNER_TEMP/wireplumber.log" 2>&1 &
           for i in $(seq 1 30); do pw-cli info 0 >/dev/null 2>&1 && break; sleep 1; done
           pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=ci-null media.class=Audio/Sink object.linger=true audio.position=[FL FR] }'
-          for i in $(seq 1 15); do pw-dump | grep -q ci-null && break; sleep 1; done
-          pw-dump | grep -q ci-null || { echo "null sink not created"; cat "$RUNNER_TEMP/pipewire.log"; exit 1; }
+          # Require an Audio/Sink node named ci-null, matching the fields the
+          # backend's collect_devices reads (top-level "props" of Node objects).
+          # A bare grep for "ci-null" would also match links or other objects.
+          sink_ready() {
+            pw-dump | python3 -c '
+          import json, sys
+          nodes = [o for o in json.load(sys.stdin) if str(o.get("type", "")).endswith(":Node")]
+          ok = any(
+              (o.get("props") or {}).get("node.name") == "ci-null"
+              and (o.get("props") or {}).get("media.class") == "Audio/Sink"
+              for o in nodes
+          )
+          sys.exit(0 if ok else 1)
+          '
+          }
+          for i in $(seq 1 15); do sink_ready && break; sleep 1; done
+          sink_ready || {
+            echo "null sink (Audio/Sink named ci-null) not created"
+            echo "--- Audio nodes present:"
+            pw-dump | python3 -c '
+          import json, sys
+          for o in json.load(sys.stdin):
+              p = o.get("props") or {}
+              if str(o.get("type", "")).endswith(":Node") and "media.class" in p:
+                  print(p.get("media.class"), p.get("node.name"))
+          ' || true
+            echo "--- pipewire.log"; cat "$RUNNER_TEMP/pipewire.log"
+            exit 1
+          }
 
       - name: Clippy (io crate, macOS)
         if: matrix.os == 'macos-latest'
