@@ -45,7 +45,7 @@ impl crate::backend::AudioBackend for PipewireBackend {
     }
 
     fn enumerate_devices(&self) -> Result<Vec<AudioDevice>, AudioError> {
-        Ok(collect_devices(&pw_dump_nodes()))
+        Ok(collect_devices(&pw_dump_nodes()?))
     }
 
     fn open_output_writer(
@@ -113,29 +113,38 @@ fn collect_devices(nodes: &[Value]) -> Vec<AudioDevice> {
     devices
 }
 
-/// Runs `pw-dump` and returns the Node entries, tolerating missing tools.
+/// Runs `pw-dump` and returns the Node entries.
 ///
 /// Dumps the full graph and filters by object type here. A type-name argument
-/// to `pw-dump` is not guaranteed across PipeWire versions, and a filter that
-/// silently matches nothing would hide every device without an error.
-fn pw_dump_nodes() -> Vec<Value> {
-    let dump = Command::new("pw-dump")
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .and_then(|output| serde_json::from_slice::<Vec<Value>>(&output.stdout).ok());
-
-    match dump {
-        Some(value) => value
-            .into_iter()
-            .filter(|v| {
-                v.get("type")
-                    .and_then(|t| t.as_str())
-                    .is_some_and(|t| t.ends_with(":Node"))
-            })
-            .collect(),
-        None => Vec::new(),
+/// to `pw-dump` is not guaranteed across PipeWire versions.
+///
+/// Failures are errors, not an empty list: a missing `pw-dump`, a daemon that
+/// rejects the connection, or unparseable output would otherwise look exactly
+/// like "no devices" and hide the cause.
+fn pw_dump_nodes() -> Result<Vec<Value>, AudioError> {
+    let output = Command::new("pw-dump").output().map_err(|e| {
+        AudioError::Unsupported(format!(
+            "pw-dump not runnable ({e}); install the pipewire tools"
+        ))
+    })?;
+    if !output.status.success() {
+        return Err(AudioError::Backend(format!(
+            "pw-dump exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
     }
+    let dump: Vec<Value> = serde_json::from_slice(&output.stdout)
+        .map_err(|e| AudioError::Backend(format!("pw-dump output is not JSON: {e}")))?;
+
+    Ok(dump
+        .into_iter()
+        .filter(|v| {
+            v.get("type")
+                .and_then(|t| t.as_str())
+                .is_some_and(|t| t.ends_with(":Node"))
+        })
+        .collect())
 }
 
 /// Formats the `pw-cat` raw-mode arguments for `config`.

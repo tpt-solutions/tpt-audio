@@ -82,6 +82,17 @@ jobs:
           TPT_AUDIO_EXPECT_DEVICE: ${{ matrix.os == 'ubuntu-latest' && '1' || '0' }}
         run: cargo test -p tpt-av-audio-io --test os_backend -- --nocapture
 
+      - name: Dump PipeWire state on failure (Linux)
+        if: failure() && matrix.os == 'ubuntu-latest'
+        run: |
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+          ls -la "$XDG_RUNTIME_DIR" || true
+          pw-dump > "$RUNNER_TEMP/pw-dump.json" 2> "$RUNNER_TEMP/pw-dump.err"; echo "pw-dump exit: $?"
+          cat "$RUNNER_TEMP/pw-dump.err" || true
+          grep -o '"media.class": *"Audio/[A-Za-z]*"' "$RUNNER_TEMP/pw-dump.json" | sort | uniq -c || true
+          echo "--- pipewire.log"; tail -n 50 "$RUNNER_TEMP/pipewire.log" || true
+          echo "--- wireplumber.log"; tail -n 50 "$RUNNER_TEMP/wireplumber.log" || true
+
   cadence:
     strategy:
       matrix:
