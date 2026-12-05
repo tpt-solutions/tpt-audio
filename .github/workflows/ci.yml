@@ -136,8 +136,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Cargo.lock is gitignored, so CI resolves dependencies fresh. Resolve
+      # with a current cargo in MSRV-fallback mode first: this picks the newest
+      # dependency versions whose rust-version fits the workspace floor
+      # (otherwise e.g. thiserror 2.0.21 needs rustc 1.77 and the 1.75 build fails).
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Resolve MSRV-compatible lockfile
+        run: cargo generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
+
       # workspace.package.rust-version — the supported floor.
       - uses: dtolnay/rust-toolchain@1.75
 
       - name: Check MSRV
-        run: cargo check --all
+        run: cargo check --all --locked

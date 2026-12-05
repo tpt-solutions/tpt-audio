@@ -114,17 +114,18 @@ fn collect_devices(nodes: &[Value]) -> Vec<AudioDevice> {
 }
 
 /// Runs `pw-dump` and returns the Node entries, tolerating missing tools.
+///
+/// Dumps the full graph and filters by object type here. A type-name argument
+/// to `pw-dump` is not guaranteed across PipeWire versions, and a filter that
+/// silently matches nothing would hide every device without an error.
 fn pw_dump_nodes() -> Vec<Value> {
-    let try_dump = |args: &[&str]| -> Option<Vec<Value>> {
-        let output = Command::new("pw-dump").args(args).output().ok()?;
-        if !output.status.success() {
-            return None;
-        }
-        serde_json::from_slice(&output.stdout).ok()
-    };
+    let dump = Command::new("pw-dump")
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .and_then(|output| serde_json::from_slice::<Vec<Value>>(&output.stdout).ok());
 
-    let all = try_dump(&["Node"]).or_else(|| try_dump(&[]));
-    match all {
+    match dump {
         Some(value) => value
             .into_iter()
             .filter(|v| {
