@@ -233,10 +233,12 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   so long 24-bit/float exports wrapped (release) or panicked (debug). Now tracked as `u64`,
   writes past the RIFF limit return `AudioError::Unsupported`, and header sizes use checked
   conversions. RF64 (true >4 GiB output) is still open (see below).
-- [~] **Driver threads have no real-time priority (Windows done)**: on Windows both driver threads
-  join MMCSS under the "Pro Audio" task (`io/src/rt.rs`). `StreamHandle::has_realtime_priority()`
-  reports the grant, and a test checks it on Windows. Still open: rtkit (Linux) and QoS (macOS).
-  Until those land, the README "real-time" claim covers allocation-free code only.
+- [~] **Driver threads have no real-time priority (Windows and macOS done)**: Windows joins MMCSS
+  under the "Pro Audio" task. macOS moves the driver thread to the user-interactive QoS class
+  (`io/src/rt.rs`). `StreamHandle::has_realtime_priority()` reports the grant. The macOS path is
+  compile-checked for `x86_64-apple-darwin` and runs in the macOS CI job, but has not been run on
+  macOS hardware. Still open: rtkit (Linux). Until that lands, the README "real-time" claim covers
+  allocation-free code only.
 - [x] **PipeWire reader hides failures**: EOF before a full buffer is now an `AudioError::Backend`
   (surfaced via `StreamHandle::take_errors`) instead of silence. The read path reuses a scratch
   buffer instead of allocating per callback. Covered by unit tests on the generic `fill_from_pipe`.
