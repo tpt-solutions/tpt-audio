@@ -71,12 +71,22 @@ impl crate::backend::AudioBackend for PipewireBackend {
     }
 }
 
+/// Returns a Node object's properties.
+///
+/// `pw-dump` nests them under `info.props`; the top-level `props` form is
+/// accepted as a fallback so older or hand-built dumps still work.
+fn node_props(node: &Value) -> Option<&Value> {
+    node.get("info")
+        .and_then(|i| i.get("props"))
+        .or_else(|| node.get("props"))
+}
+
 /// Maps `pw-dump` Node objects into engine devices.
 fn collect_devices(nodes: &[Value]) -> Vec<AudioDevice> {
     let mut devices = Vec::new();
     for node in nodes {
         let id = node.get("id").and_then(|v| v.as_u64());
-        let props = node.get("props");
+        let props = node_props(node);
         let media_class = props
             .and_then(|p| p.get("media.class"))
             .and_then(|v| v.as_str())
@@ -261,6 +271,9 @@ pub struct PwCatReader {
     child: Child,
     stdout: Option<ChildStdout>,
     bytes_per_frame: usize,
+    /// Reused byte buffer for each read, so the capture path does not
+    /// allocate per callback.
+    scratch: Vec<u8>,
 }
 
 impl PwCatReader {
@@ -292,38 +305,60 @@ impl PwCatReader {
             .stdout
             .take()
             .ok_or_else(|| AudioError::Backend("pw-cat stdout unavailable".into()))?;
+        let bytes_per_frame = config.channels as usize * 4;
         Ok(Self {
             child,
             stdout: Some(stdout),
-            bytes_per_frame: config.channels as usize * 4,
+            bytes_per_frame,
+            scratch: Vec::with_capacity(config.buffer_size * bytes_per_frame),
         })
     }
 }
 
 impl DeviceReader for PwCatReader {
     fn read(&mut self, buffer: &mut AudioBuffer) -> Result<(), AudioError> {
-        let want = buffer.frames * self.bytes_per_frame;
-        let mut bytes = vec![0u8; want];
-        let mut filled = 0usize;
-        if let Some(stdout) = self.stdout.as_mut() {
-            while filled < want {
-                match stdout.read(&mut bytes[filled..]) {
-                    Ok(0) => break, // pw-cat closed: pad the rest with silence
-                    Ok(n) => filled += n,
-                    Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(e) => return Err(AudioError::Backend(format!("pw-cat read failed: {e}"))),
-                }
-            }
-        }
-
-        for (chunk, sample) in bytes[..filled].chunks_exact(4).zip(buffer.data.iter_mut()) {
-            *sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-        }
-        for sample in &mut buffer.data[filled / 4..] {
-            *sample = 0.0;
-        }
-        Ok(())
+        let Some(stdout) = self.stdout.as_mut() else {
+            return Err(AudioError::Backend(
+                "pw-cat stream is already closed".into(),
+            ));
+        };
+        fill_from_pipe(stdout, &mut self.scratch, self.bytes_per_frame, buffer)
     }
+}
+
+/// Fills `buffer` with interleaved f32 LE samples read from `src`.
+///
+/// A blocking pipe only reports EOF once the producer has exited, so an EOF
+/// before the buffer is full is an error. Padding with silence instead would
+/// hide a dead `pw-cat` or an unplugged device behind a quiet stream.
+fn fill_from_pipe<R: Read>(
+    src: &mut R,
+    scratch: &mut Vec<u8>,
+    bytes_per_frame: usize,
+    buffer: &mut AudioBuffer,
+) -> Result<(), AudioError> {
+    let want = buffer.frames * bytes_per_frame;
+    if scratch.len() < want {
+        scratch.resize(want, 0);
+    }
+    let bytes = &mut scratch[..want];
+    let mut filled = 0usize;
+    while filled < want {
+        match src.read(&mut bytes[filled..]) {
+            Ok(0) => {
+                return Err(AudioError::Backend(format!(
+                    "pw-cat closed its output after {filled} of {want} bytes"
+                )))
+            }
+            Ok(n) => filled += n,
+            Err(ref e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(AudioError::Backend(format!("pw-cat read failed: {e}"))),
+        }
+    }
+    for (chunk, sample) in bytes.chunks_exact(4).zip(buffer.data.iter_mut()) {
+        *sample = f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+    }
+    Ok(())
 }
 
 impl Drop for PwCatReader {
@@ -340,27 +375,64 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn fill_from_pipe_decodes_f32_le() {
+        let samples = [0.5f32, -0.25, 1.0, 0.0];
+        let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut src = std::io::Cursor::new(bytes);
+        let mut scratch = Vec::new();
+        let mut buf = AudioBuffer::new(2, 2);
+        fill_from_pipe(&mut src, &mut scratch, 8, &mut buf).unwrap();
+        assert_eq!(buf.data, samples.to_vec());
+    }
+
+    #[test]
+    fn eof_mid_buffer_is_an_error_not_silence() {
+        let mut src = std::io::Cursor::new(vec![0u8; 4]);
+        let mut scratch = Vec::new();
+        let mut buf = AudioBuffer::new(2, 2);
+        let err = fill_from_pipe(&mut src, &mut scratch, 8, &mut buf).unwrap_err();
+        assert!(matches!(err, AudioError::Backend(msg) if msg.contains("closed its output")));
+    }
+
+    #[test]
+    fn scratch_is_reused_across_reads() {
+        let bytes = vec![0u8; 16];
+        let mut scratch = Vec::with_capacity(16);
+        let cap = scratch.capacity();
+        let mut buf = AudioBuffer::new(2, 2);
+        fill_from_pipe(
+            &mut std::io::Cursor::new(bytes.clone()),
+            &mut scratch,
+            8,
+            &mut buf,
+        )
+        .unwrap();
+        fill_from_pipe(&mut std::io::Cursor::new(bytes), &mut scratch, 8, &mut buf).unwrap();
+        assert_eq!(scratch.capacity(), cap);
+    }
+
+    #[test]
     fn collects_sinks_and_sources() {
         let nodes = vec![
             json!({
                 "id": 42,
                 "type": "PipeWire:Interface:Node",
-                "props": { "media.class": "Audio/Sink", "node.description": "Speakers" }
+                "info": { "props": { "media.class": "Audio/Sink", "node.description": "Speakers" } }
             }),
             json!({
                 "id": 43,
                 "type": "PipeWire:Interface:Node",
-                "props": { "media.class": "Audio/Source", "node.name": "Mic" }
+                "info": { "props": { "media.class": "Audio/Source", "node.name": "Mic" } }
             }),
             json!({
                 "id": 44,
                 "type": "PipeWire:Interface:Node",
-                "props": { "media.class": "Stream/Output/Audio", "application.name": "Player" }
+                "info": { "props": { "media.class": "Stream/Output/Audio", "application.name": "Player" } }
             }),
             json!({
                 "id": 45,
                 "type": "PipeWire:Interface:Node",
-                "props": {}
+                "info": { "props": {} }
             }),
         ];
         let devices = collect_devices(&nodes);
