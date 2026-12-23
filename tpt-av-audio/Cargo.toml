@@ -26,5 +26,13 @@ cadence = ["tpt-av-audio-core/cadence"]
 # (currently ClapPluginNode) onto tpt-av-audio-core's AudioNode graph.
 clap = ["dep:tpt-av-audio-plugin", "tpt-av-audio-plugin/clap"]
 
+[dev-dependencies]
+# Cookbook examples (sidechain ducking) use the plugin crate's bus types directly.
+tpt-av-audio-plugin = { workspace = true }
+
+[[example]]
+name = "cookbook_clap_host"
+required-features = ["clap"]
+
 [package.metadata.docs.rs]
 all-features = true

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tpt_av_audio_core::decode::decode_file;
 use tpt_av_audio_core::{AssetPcm, AssetStore, DecodeRegistry, TimelineRenderer, TimelineState};
 use tpt_av_audio_timeline::Session;
-use tpt_av_audio_utils::wav::{SampleFormat, WavSpec, WavWriter};
+use tpt_av_audio_utils::wav::{container_for_data_bytes, SampleFormat, WavSpec, WavWriter};
 use tpt_av_audio_utils::{AudioBuffer, AudioError};
 
 /// Output format for the offline renderer.
@@ -95,12 +95,16 @@ pub fn render_with_store_opts(
     let mut renderer = TimelineRenderer::new(Arc::clone(&state), store);
     renderer.prepare(BUFFER_FRAMES, CHANNELS);
 
-    let mut writer = WavWriter::create(
+    let spec = format.spec_for(session.sample_rate, CHANNELS);
+    let total = session.duration_frames();
+    // Classic RIFF caps at 4 GiB of audio data; longer exports switch to RF64.
+    let data_bytes = total * u64::from(CHANNELS) * u64::from(spec.bits_per_sample / 8);
+    let mut writer = WavWriter::create_with_container(
         output.as_ref(),
-        format.spec_for(session.sample_rate, CHANNELS),
+        spec,
+        container_for_data_bytes(data_bytes),
     )?;
 
-    let total = session.duration_frames();
     let mut buffer = AudioBuffer::new(BUFFER_FRAMES, CHANNELS);
     while renderer.position() < total {
         // Compute the tail BEFORE rendering: render() advances the playhead.
@@ -194,5 +198,86 @@ mod tests {
             assert_eq!(reader.duration(), 4_800);
             let _ = std::fs::remove_file(&out);
         }
+    }
+
+    /// FNV-1a 64-bit: tiny, dependency-free, and identical on every platform.
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+        })
+    }
+
+    /// Renders a fixed reference session (two tracks, overlapping and faded
+    /// clips, a source offset) to PCM16 WAV bytes. Only `+ - * /` are used on
+    /// the sample path, so the output does not depend on platform math libraries.
+    fn golden_render_bytes(tag: &str) -> Vec<u8> {
+        const FRAMES: usize = 4_800;
+        let mut data = Vec::with_capacity(FRAMES * 2);
+        for i in 0..FRAMES {
+            let v = (i as f32 / FRAMES as f32) * 0.5 - 0.25;
+            data.push(v);
+            data.push(-v);
+        }
+        let store = Arc::new(AssetStore::new());
+        store.insert(
+            tpt_av_audio_timeline::AssetId(1),
+            AssetPcm {
+                sample_rate: 48_000,
+                channels: 2,
+                data,
+            },
+        );
+
+        let mut session = Session::new("golden", 48_000);
+        session.assets.push(tpt_av_audio_timeline::AudioAsset {
+            id: tpt_av_audio_timeline::AssetId(1),
+            file_path: "synth://ramp".into(),
+            duration_frames: FRAMES as u64,
+            sample_rate: 48_000,
+            channels: 2,
+        });
+        let track_a = session.add_track("a");
+        let track_b = session.add_track("b");
+        let asset = tpt_av_audio_timeline::AssetId(1);
+        let c1 = session.generate_clip_id();
+        let c2 = session.generate_clip_id();
+        let c3 = session.generate_clip_id();
+        session
+            .track_mut(track_a)
+            .unwrap()
+            .insert_clip(Clip::new(c1, asset, 0, 3_000).with_fades(200, 200));
+        session
+            .track_mut(track_a)
+            .unwrap()
+            .insert_clip(Clip::new(c2, asset, 3_000, 1_800).with_fades(0, 400));
+        session
+            .track_mut(track_b)
+            .unwrap()
+            .insert_clip(Clip::new(c3, asset, 1_000, 2_000).with_source_offset(500));
+
+        let path = std::env::temp_dir().join(format!("tpt-av-audio-golden-{tag}.wav"));
+        render_with_store_opts(&session, store, &path, WavExportFormat::Pcm16).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        bytes
+    }
+
+    /// Hash of the reference render, captured from this build. If the DSP
+    /// output changes on purpose, update this value in the same commit and
+    /// note the reason in the CHANGELOG.
+    const GOLDEN_PCM16_FNV1A: u64 = 0x1485_395e_f732_1c67;
+
+    #[test]
+    fn golden_render_matches_reference_hash() {
+        let hash = fnv1a64(&golden_render_bytes("hash"));
+        assert_eq!(
+            hash, GOLDEN_PCM16_FNV1A,
+            "golden render hash is {hash:#018x}; update GOLDEN_PCM16_FNV1A if the change is intended"
+        );
+    }
+
+    #[test]
+    fn golden_render_is_deterministic() {
+        assert_eq!(golden_render_bytes("det-a"), golden_render_bytes("det-b"));
     }
 }

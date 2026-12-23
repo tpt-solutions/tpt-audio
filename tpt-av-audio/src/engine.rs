@@ -40,6 +40,16 @@ impl Engine {
         buffer_frames: usize,
         channels: u16,
     ) -> Result<Self, tpt_av_audio_utils::AudioError> {
+        if buffer_frames == 0 {
+            return Err(tpt_av_audio_utils::AudioError::InvalidConfig(
+                "Engine::new: buffer_frames must be at least 1".into(),
+            ));
+        }
+        if channels == 0 {
+            return Err(tpt_av_audio_utils::AudioError::InvalidConfig(
+                "Engine::new: channels must be at least 1".into(),
+            ));
+        }
         let state = Arc::new(TimelineState::new(session));
         let store = Arc::new(AssetStore::new());
         let registry = Arc::new(DecodeRegistry::with_builtins());
@@ -170,15 +180,28 @@ impl Engine {
         channels: u16,
         data: Vec<f32>,
     ) -> Result<AssetId, tpt_av_audio_utils::AudioError> {
+        use tpt_av_audio_utils::AudioError;
+        if sample_rate == 0 {
+            return Err(AudioError::InvalidConfig(
+                "insert_pcm: sample_rate is 0".into(),
+            ));
+        }
+        if channels == 0 {
+            return Err(AudioError::InvalidConfig(
+                "insert_pcm: channels is 0".into(),
+            ));
+        }
+        if data.len() % channels as usize != 0 {
+            return Err(AudioError::InvalidConfig(format!(
+                "insert_pcm: {} samples is not a whole number of {channels}-channel frames",
+                data.len()
+            )));
+        }
         let asset_id = self.mint_asset_id();
         self.add_asset_to_session(AudioAsset {
             id: asset_id,
             file_path: path_hint.into(),
-            duration_frames: if channels == 0 {
-                0
-            } else {
-                (data.len() / channels as usize) as u64
-            },
+            duration_frames: (data.len() / channels as usize) as u64,
             sample_rate,
             channels,
         });
@@ -485,5 +508,24 @@ mod tests {
         let mut out = AudioBuffer::new(64, 1);
         engine.render(&mut out).unwrap();
         assert!(out.data.iter().any(|&s| s != 0.0));
+    }
+
+    #[test]
+    fn insert_pcm_rejects_invalid_shapes() {
+        let mut engine = Engine::new(Session::new("e", 48_000), 256, 2).unwrap();
+        assert!(engine.insert_pcm("odd", 48_000, 2, vec![0.0; 3]).is_err());
+        assert!(engine.insert_pcm("zero-rate", 0, 2, vec![0.0; 4]).is_err());
+        assert!(engine
+            .insert_pcm("zero-ch", 48_000, 0, vec![0.0; 4])
+            .is_err());
+        assert!(engine.insert_pcm("ok", 48_000, 2, vec![0.0; 4]).is_ok());
+    }
+
+    #[test]
+    fn new_rejects_zero_buffer_or_channels() {
+        let session = || Session::new("e", 48_000);
+        assert!(Engine::new(session(), 0, 2).is_err());
+        assert!(Engine::new(session(), 256, 0).is_err());
+        assert!(Engine::new(session(), 256, 2).is_ok());
     }
 }
