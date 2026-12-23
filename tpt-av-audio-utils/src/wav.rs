@@ -170,25 +170,76 @@ impl WavSample for f32 {
     }
 }
 
+/// Largest `data` payload a classic RIFF/WAVE file can describe. The RIFF size
+/// field is `36 + data bytes` and both sizes are `u32`, so anything larger
+/// would be silently truncated in the header (RF64 is not implemented).
+const MAX_DATA_BYTES: u64 = u32::MAX as u64 - 36;
+
+/// The container a [`WavWriter`] produces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Container {
+    /// Classic RIFF/WAVE. Limited to 4 GiB of audio data.
+    #[default]
+    Riff,
+    /// RF64 (EBU Tech 3306): 64-bit sizes via a `ds64` chunk, for output
+    /// larger than 4 GiB. Readers that only understand RIFF cannot open it.
+    Rf64,
+}
+
+/// Picks the container for a payload of `data_bytes`: classic RIFF when it
+/// fits, RF64 otherwise.
+pub fn container_for_data_bytes(data_bytes: u64) -> Container {
+    if data_bytes > MAX_DATA_BYTES {
+        Container::Rf64
+    } else {
+        Container::Riff
+    }
+}
+
 /// Writes WAV files sample-by-sample, patching the RIFF/data sizes on
 /// [`WavWriter::finalize`].
+///
+/// With [`Container::Riff`], writes fail with [`AudioError::Unsupported`] once
+/// the audio data would exceed the 4 GiB RIFF limit, rather than producing a
+/// file whose header lies about its length. With [`Container::Rf64`] there is
+/// no such limit.
 pub struct WavWriter<W: Write + Seek> {
     writer: W,
     spec: WavSpec,
+    container: Container,
     data_start: u64,
-    bytes_written: u32,
+    bytes_written: u64,
 }
 
 impl WavWriter<BufWriter<File>> {
-    /// Creates `path`, truncating it, and writes a placeholder header.
+    /// Creates `path`, truncating it, and writes a placeholder RIFF header.
     pub fn create(path: impl AsRef<Path>, spec: WavSpec) -> Result<Self, AudioError> {
+        Self::create_with_container(path, spec, Container::Riff)
+    }
+
+    /// Creates `path` with the given container.
+    pub fn create_with_container(
+        path: impl AsRef<Path>,
+        spec: WavSpec,
+        container: Container,
+    ) -> Result<Self, AudioError> {
         let file = File::create(path).map_err(io_err)?;
-        Self::new(BufWriter::new(file), spec)
+        Self::new_with_container(BufWriter::new(file), spec, container)
     }
 }
 
 impl<W: Write + Seek> WavWriter<W> {
-    pub fn new(mut writer: W, spec: WavSpec) -> Result<Self, AudioError> {
+    /// Starts a classic RIFF file on `writer`.
+    pub fn new(writer: W, spec: WavSpec) -> Result<Self, AudioError> {
+        Self::new_with_container(writer, spec, Container::Riff)
+    }
+
+    /// Starts a file in `container` on `writer`.
+    pub fn new_with_container(
+        mut writer: W,
+        spec: WavSpec,
+        container: Container,
+    ) -> Result<Self, AudioError> {
         let format_tag: u16 = match spec.sample_format {
             SampleFormat::Int => 1,
             SampleFormat::Float => 3,
@@ -196,9 +247,23 @@ impl<W: Write + Seek> WavWriter<W> {
         let block_align = spec.channels * (spec.bits_per_sample / 8);
         let byte_rate = spec.sample_rate * block_align as u32;
 
-        writer.write_all(b"RIFF").map_err(io_err)?;
-        writer.write_all(&0u32.to_le_bytes()).map_err(io_err)?; // patched in finalize
+        // RF64 uses 0xFFFFFFFF as "see ds64" for the RIFF and data sizes.
+        let (riff_tag, riff_size_field): (&[u8; 4], u32) = match container {
+            Container::Riff => (b"RIFF", 0),
+            Container::Rf64 => (b"RF64", u32::MAX),
+        };
+        writer.write_all(riff_tag).map_err(io_err)?;
+        writer
+            .write_all(&riff_size_field.to_le_bytes())
+            .map_err(io_err)?; // patched in finalize
         writer.write_all(b"WAVE").map_err(io_err)?;
+
+        if container == Container::Rf64 {
+            // ds64 payload: riffSize u64, dataSize u64, sampleCount u64, tableLength u32.
+            writer.write_all(b"ds64").map_err(io_err)?;
+            writer.write_all(&28u32.to_le_bytes()).map_err(io_err)?;
+            writer.write_all(&[0u8; 28]).map_err(io_err)?; // patched in finalize
+        }
 
         writer.write_all(b"fmt ").map_err(io_err)?;
         writer.write_all(&16u32.to_le_bytes()).map_err(io_err)?;
@@ -220,27 +285,75 @@ impl<W: Write + Seek> WavWriter<W> {
             .map_err(io_err)?;
 
         writer.write_all(b"data").map_err(io_err)?;
-        writer.write_all(&0u32.to_le_bytes()).map_err(io_err)?; // patched in finalize
+        let data_size_field = match container {
+            Container::Riff => 0u32,
+            Container::Rf64 => u32::MAX, // real size lives in ds64
+        };
+        writer
+            .write_all(&data_size_field.to_le_bytes())
+            .map_err(io_err)?; // patched in finalize
 
         let data_start = writer.stream_position().map_err(io_err)?;
         Ok(Self {
             writer,
             spec,
+            container,
             data_start,
             bytes_written: 0,
         })
     }
 
     pub fn write_sample<S: WavSample>(&mut self, sample: S) -> Result<(), AudioError> {
+        let sample_bytes = u64::from(self.spec.bits_per_sample / 8);
+        let limit = match self.container {
+            Container::Riff => MAX_DATA_BYTES,
+            Container::Rf64 => u64::MAX,
+        };
+        if self.bytes_written.saturating_add(sample_bytes) > limit {
+            return Err(AudioError::Unsupported(format!(
+                "WAV data would exceed the 4 GiB RIFF limit ({MAX_DATA_BYTES} bytes); \
+                 use Container::Rf64 for longer output"
+            )));
+        }
         sample.write(&mut self.writer, &self.spec)?;
-        self.bytes_written += (self.spec.bits_per_sample / 8) as u32;
+        self.bytes_written += sample_bytes;
         Ok(())
+    }
+
+    /// RF64: writes the 64-bit sizes into the `ds64` chunk. The RIFF and data
+    /// size fields keep their 0xFFFFFFFF placeholders.
+    fn patch_rf64(&mut self) -> Result<(), AudioError> {
+        let end = self.writer.seek(SeekFrom::End(0)).map_err(io_err)?;
+        let riff_size = end.saturating_sub(8); // everything after "RF64" + its size field
+        let block_align = u64::from(self.spec.channels) * u64::from(self.spec.bits_per_sample / 8);
+        let sample_count = self.bytes_written / block_align.max(1);
+
+        // ds64 payload starts at byte 20: riffSize, dataSize, sampleCount.
+        self.writer.seek(SeekFrom::Start(20)).map_err(io_err)?;
+        self.writer
+            .write_all(&riff_size.to_le_bytes())
+            .map_err(io_err)?;
+        self.writer
+            .write_all(&self.bytes_written.to_le_bytes())
+            .map_err(io_err)?;
+        self.writer
+            .write_all(&sample_count.to_le_bytes())
+            .map_err(io_err)?;
+        self.writer.flush().map_err(io_err)
     }
 
     /// Patches the RIFF and `data` chunk sizes and flushes to disk.
     pub fn finalize(mut self) -> Result<(), AudioError> {
         self.writer.flush().map_err(io_err)?;
-        let riff_size = 36 + self.bytes_written;
+        if self.container == Container::Rf64 {
+            return self.patch_rf64();
+        }
+        // `write_sample` caps the payload, so these conversions cannot fail;
+        // checked anyway so a future change cannot silently truncate a header.
+        let data_size = u32::try_from(self.bytes_written)
+            .map_err(|_| AudioError::Unsupported("WAV data exceeds RIFF size field".into()))?;
+        let riff_size = u32::try_from(36 + self.bytes_written)
+            .map_err(|_| AudioError::Unsupported("WAV data exceeds RIFF size field".into()))?;
 
         self.writer.seek(SeekFrom::Start(4)).map_err(io_err)?;
         self.writer
@@ -251,7 +364,7 @@ impl<W: Write + Seek> WavWriter<W> {
             .seek(SeekFrom::Start(self.data_start - 4))
             .map_err(io_err)?;
         self.writer
-            .write_all(&self.bytes_written.to_le_bytes())
+            .write_all(&data_size.to_le_bytes())
             .map_err(io_err)?;
 
         self.writer.flush().map_err(io_err)
@@ -263,8 +376,8 @@ pub struct WavReader<R> {
     reader: R,
     spec: WavSpec,
     container_bytes: u16,
-    samples_read: u32,
-    total_samples: u32,
+    samples_read: u64,
+    total_samples: u64,
 }
 
 impl WavReader<BufReader<File>> {
@@ -277,8 +390,8 @@ impl WavReader<BufReader<File>> {
 impl<R: Read> WavReader<R> {
     pub fn new(mut reader: R) -> Result<Self, AudioError> {
         let tag: [u8; 4] = read_exact(&mut reader)?;
-        if &tag != b"RIFF" {
-            return Err(decode_err("not a RIFF file"));
+        if &tag != b"RIFF" && &tag != b"RF64" {
+            return Err(decode_err("not a RIFF or RF64 file"));
         }
         let _riff_size = u32::from_le_bytes(read_exact(&mut reader)?);
         let wave: [u8; 4] = read_exact(&mut reader)?;
@@ -288,9 +401,10 @@ impl<R: Read> WavReader<R> {
 
         let mut spec = None;
         let mut container_bytes = 0u16;
-        let mut total_samples = None;
+        // RF64 stores the real data size in `ds64`; the data chunk says 0xFFFFFFFF.
+        let mut rf64_data_size: Option<u64> = None;
 
-        while total_samples.is_none() {
+        loop {
             let id: [u8; 4] = read_exact(&mut reader)?;
             let size = u32::from_le_bytes(read_exact(&mut reader)?);
             match &id {
@@ -332,22 +446,34 @@ impl<R: Read> WavReader<R> {
                     if container_bytes == 0 {
                         return Err(decode_err("WAV header declares 0 block align"));
                     }
-                    total_samples = Some(size / container_bytes as u32);
+                    let data_bytes = if size == u32::MAX {
+                        rf64_data_size
+                            .ok_or_else(|| decode_err("RF64 data chunk without a ds64 chunk"))?
+                    } else {
+                        u64::from(size)
+                    };
                     return Ok(Self {
                         reader,
                         spec,
                         container_bytes,
                         samples_read: 0,
-                        total_samples: total_samples.unwrap(),
+                        total_samples: data_bytes / u64::from(container_bytes),
                     });
                 }
-                _ => skip(&mut reader, size as u64)?,
+                b"ds64" => {
+                    if size < 28 {
+                        return Err(decode_err("ds64 chunk shorter than 28 bytes"));
+                    }
+                    let _riff_size = u64::from_le_bytes(read_exact(&mut reader)?);
+                    rf64_data_size = Some(u64::from_le_bytes(read_exact(&mut reader)?));
+                    skip(&mut reader, u64::from(size) - 16)?;
+                }
+                _ => skip(&mut reader, u64::from(size))?,
             }
             if size % 2 == 1 {
                 skip(&mut reader, 1)?; // RIFF chunks are word-aligned
             }
         }
-        unreachable!()
     }
 
     pub fn spec(&self) -> WavSpec {
@@ -355,8 +481,8 @@ impl<R: Read> WavReader<R> {
     }
 
     /// Duration in frames (independent of channel count).
-    pub fn duration(&self) -> u32 {
-        self.total_samples / self.spec.channels as u32
+    pub fn duration(&self) -> u64 {
+        self.total_samples / u64::from(self.spec.channels)
     }
 
     pub fn samples<S: WavSample>(&mut self) -> WavSamples<'_, R, S> {
@@ -418,6 +544,96 @@ mod tests {
         let out: Vec<i32> = reader.samples::<i32>().map(|s| s.unwrap()).collect();
         let _ = std::fs::remove_file(&path);
         out
+    }
+
+    #[test]
+    fn refuses_to_write_past_riff_limit() {
+        let spec = WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        let mut writer = WavWriter::new(std::io::Cursor::new(Vec::new()), spec).unwrap();
+        // Fast-forward to two bytes short of the limit instead of writing 4 GiB.
+        writer.bytes_written = MAX_DATA_BYTES - 2;
+        writer.write_sample(1i16).unwrap();
+        assert!(matches!(
+            writer.write_sample(1i16),
+            Err(AudioError::Unsupported(_))
+        ));
+        // The header can still be finalized at the exact limit.
+        writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn container_switches_to_rf64_past_the_riff_limit() {
+        assert_eq!(container_for_data_bytes(MAX_DATA_BYTES), Container::Riff);
+        assert_eq!(
+            container_for_data_bytes(MAX_DATA_BYTES + 1),
+            Container::Rf64
+        );
+    }
+
+    #[test]
+    fn rf64_has_no_4gib_write_limit() {
+        let spec = WavSpec {
+            channels: 1,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        let mut writer =
+            WavWriter::new_with_container(std::io::Cursor::new(Vec::new()), spec, Container::Rf64)
+                .unwrap();
+        writer.bytes_written = MAX_DATA_BYTES + 10;
+        writer.write_sample(1i16).unwrap();
+        writer.finalize().unwrap();
+    }
+
+    #[test]
+    fn rf64_round_trips_through_a_file() {
+        let spec = WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: SampleFormat::Int,
+        };
+        let path = std::env::temp_dir().join(format!(
+            "tpt-av-audio-utils-rf64-{}.wav",
+            std::process::id()
+        ));
+        let samples: Vec<i32> = (0..200).map(|i| i - 100).collect();
+
+        let mut writer = WavWriter::create_with_container(&path, spec, Container::Rf64).unwrap();
+        for &s in &samples {
+            writer.write_sample(s as i16).unwrap();
+        }
+        writer.finalize().unwrap();
+
+        // Header: RF64 tag, ds64 chunk, 64-bit data size = 200 samples * 2 bytes,
+        // and sample count = frames per channel = 200 samples / 2 channels.
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(&bytes[0..4], b"RF64");
+        assert_eq!(&bytes[12..16], b"ds64");
+        assert_eq!(
+            u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+            u32::MAX
+        );
+        assert_eq!(u64::from_le_bytes(bytes[28..36].try_into().unwrap()), 400);
+        assert_eq!(u64::from_le_bytes(bytes[36..44].try_into().unwrap()), 100);
+
+        let mut reader = WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec(), spec);
+        assert_eq!(reader.duration(), 100);
+        let out: Vec<i32> = reader.samples::<i32>().map(|s| s.unwrap()).collect();
+        assert_eq!(out, samples);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn riff_limit_is_a_valid_u32_header_value() {
+        assert_eq!(36 + MAX_DATA_BYTES, u32::MAX as u64);
     }
 
     #[test]
