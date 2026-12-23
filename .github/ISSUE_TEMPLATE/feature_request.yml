@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest a capability, backend, or workflow for the engine
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or behaviour
+      description: A short code sketch is helpful if you have one.
+      render: rust
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered

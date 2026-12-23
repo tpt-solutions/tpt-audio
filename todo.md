@@ -223,9 +223,105 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `frame_at_bar_beat`, and `snap_to_grid` (bar/beat/half/quarter);
   degrades gracefully when tempo is unset
 
+## Review Pass 2 (2026-12-24) — bugs, gaps, adoption
+
+### Bugs
+- [x] **Flaky test `scheduler::concurrent_update_and_read_never_tears`**: the writer could finish
+  and raise `stop` before any reader thread ran, so `reads > 0` failed (about 1 run in 70). The
+  writer now waits for the first read. This was a test bug, not a scheduler bug.
+- [x] **WAV export past 4 GiB corrupted the header**: `WavWriter` tracked bytes in a `u32`,
+  so long 24-bit/float exports wrapped (release) or panicked (debug). Now tracked as `u64`,
+  writes past the RIFF limit return `AudioError::Unsupported`, and header sizes use checked
+  conversions. RF64 (true >4 GiB output) is still open (see below).
+- [ ] **Driver threads have no real-time priority**: stream threads in `io/src/stream.rs` run at
+  normal priority. Add MMCSS (Windows), rtkit (Linux), and QoS (macOS). Until then the README
+  "real-time" claim covers allocation-free code only.
+- [x] **PipeWire reader hides failures**: EOF before a full buffer is now an `AudioError::Backend`
+  (surfaced via `StreamHandle::take_errors`) instead of silence. The read path reuses a scratch
+  buffer instead of allocating per callback. Covered by unit tests on the generic `fill_from_pipe`.
+- [x] **`insert_pcm` / `Engine::new` return `Result` but never fail**: both now validate input
+  (non-zero sample rate, channels, and buffer size; whole frames) and return `InvalidConfig`.
+- [x] **Version mismatch**: decided on `0.1.0`. Both CHANGELOG headings were relabelled from
+  `0.2.0`, since nothing has been released.
+- [ ] **Uncommitted debug code**: `tpt-av-audio-io/tests/os_backend.rs` `diagnose_pw_dump` is
+  marked TEMPORARY. Remove it once the empty-enumeration failure on Linux CI is fixed.
+- [x] **CI pins are inconsistent**: all `actions/checkout` pins are now `@v7` (`v7.0.1` is the
+  latest release). Not yet confirmed by a CI run.
+
+### Format and versioning
+- [x] **Session JSON has a format version**: `Session.format_version` (`SESSION_FORMAT_VERSION = 1`).
+  `save` always writes the current version; `load` treats files without the field as v1 and
+  rejects newer or zero versions with a clear error.
+- [ ] **Migration path**: when format v2 is introduced, add a `migrate_v1_to_v2` step in `load`.
+
+### Publishing and defaults
+- [ ] **Add `tpt-av-audio` to the crates.io publish list**: `todo.md` Phase 6 omits the facade
+  crate that the README tells users to `cargo add`.
+- [ ] **Publish the `tpt-av-cadence-*` crates first**: `tpt-av-audio-core` depends on them via
+  git, and crates.io rejects git-only dependencies. They must be on crates.io before the core
+  crate can be published.
+- [x] **Decide the `cadence` default**: `tpt-av-audio-core` now defaults to no features, so
+  cadence is opt-in (matching the facade's documented behaviour). The README was corrected. Cargo
+  still fetches the tpt-cadence git dependency to resolve the lockfile, so a GitHub fetch remains
+  until the cadence crates are on crates.io.
+- [ ] **Add a `cargo publish --dry-run` CI job** so publish blockers show up before release day.
+- [ ] **Automate releases** with release-plz or cargo-release, triggered by tags.
+- [ ] **Add `cargo-semver-checks` to CI** to catch breaking public API changes.
+
+### Testing
+- [x] **Compile the README quickstart**: the root README snippet now wraps in `main` so it compiles
+  as written. The facade's `lib.rs` doctest compiles the same code, but the two copies are not
+  synced automatically; a drift check is still open.
+- [x] **Golden-audio regression test**: `offline::tests::golden_render_matches_reference_hash`
+  hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
+  should not vary across platforms. Not yet confirmed on the Linux or macOS CI runners.
+- [ ] **End-to-end PipeWire stream test** in CI (only `pw_cat_args` unit tests exist today).
+- [ ] **Real CLAP plugin fixture**: build a tiny gain plugin in CI so hosting runs against a real
+  `.clap` binary, not just unit tests.
+
+### Missing features
+- [x] **RF64 export** for outputs above 4 GiB. `Container::Rf64` writes a `ds64` chunk. The offline
+  exporter and `tpt-av convert` pick RF64 only when the data exceeds the RIFF limit, so classic
+  output is byte-for-byte unchanged. `WavReader` reads RF64 too. Not yet tested on a real >4 GiB file.
+- [ ] **Native `pipewire-rs` backend** to replace the `pw-cat` subprocess (latency, runtime dependency).
+- [ ] **CLAP GUI hosting.**
+- [ ] **FLAC / Ogg export** in addition to WAV.
+- [ ] **EBU R128 loudness** (LUFS and true peak) in `dsp::meter`, plus a "-16 LUFS podcast" export target.
+
+### Adoption and usability
+- [x] **Cookbook examples** in `tpt-av-audio/examples/`. Done: `cookbook_undo_redo` (insert, move,
+  undo, redo) and `cookbook_offline_export` (two faded, overlapping tracks to 32-bit float WAV).
+  Also done: `cookbook_loop_region`, `cookbook_metering`, `cookbook_custom_node`,
+  `cookbook_session_file`, `cookbook_ducking` (sidechain), `cookbook_waveform_overview`, and
+  `cookbook_clap_host` (needs `--features clap` and a `.clap` path). The CLAP example is compile-checked
+  but not run: no plugin bundle is in the repo.
+- [x] **`tpt-av` CLI** (`tpt-av-audio/src/bin/tpt-av.rs`): `inspect` (rate, channels, duration,
+  peak, RMS) and `convert` (to PCM16, PCM24, or float32 WAV). Batch conversion is a shell loop for
+  now; a native multi-file mode is open.
+- [ ] **`cargo generate` starter template**: CLI player, offline renderer, CI workflow.
+- [x] **"Which crate for me" page** (`docs/WHICH_CRATE.md`), comparing against rodio, cpal,
+  symphonia, and kira. Linked from the README.
+- [x] **Issue templates** in `.github/ISSUE_TEMPLATE/` (bug report, feature request, blank issues
+  disabled), matching the fields CONTRIBUTING.md asks for.
+- [ ] **Revisit the issues-only contribution policy** (CONTRIBUTING.md, README). This is the largest
+  adoption barrier for an open-source library; it is the maintainer's decision.
+- [ ] **Add crates.io and docs.rs badges** after publishing.
+
+### Innovation (candidates)
+- [x] **WASM build** of utils, timeline, and core for browser previews. `cargo check` passes for
+  `wasm32-unknown-unknown`, and a `wasm` CI job guards it. Browser preview itself is not built yet.
+- [ ] **Python (pyo3) and C ABI bindings** for podcast tooling and game-engine middleware.
+- [~] **`tpt-av` CLI**: `inspect`, `convert`, `validate` (session JSON checks), and `render`
+  (session JSON to WAV) are done. Still open: loudness (LUFS) in `inspect`. LUFS needs K-weighting
+  and gating, and should be checked against the EBU Tech 3341 test vectors before it is trusted.
+- [x] **Git-friendly sessions**: sessions save as deterministic, pretty-printed JSON (a test checks
+  byte-identical output), and `docs/SESSIONS.md` explains how to review a session diff.
+
+---
+
 ## Open Questions / Risks
 - ~~`gui`/`desktop` retirement destination not yet chosen (Phase 0)~~ — **resolved:** split out into its own repo, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer) (formerly archived under `legacy/`, now removed from this repo)
 - ~~`tpt-cadence` repo availability is an external blocker for Phase 4~~ — **resolved:** pushed to GitHub, now a git dependency; opus/aac/mp3/vorbis codecs remain in progress upstream but are outside this repo's scope
 - `platform-archon` was research-gated/blocked upstream even in the old repo — **still blocked**; the capability model survives in `tpt-av-audio-io/src/backend/archon.rs`
-- PipeWire stream playback/capture needs the native `pipewire-rs` port (enumeration works via `pw-dump`)
+- PipeWire stream playback/capture ships via `pw-cat` raw-f32 pipes (`PwCatWriter`/`PwCatReader`); enumeration works via `pw-dump`. Native `pipewire-rs` is a deferred future upgrade, not a blocker. No end-to-end stream test runs in CI yet (only `pw_cat_args` unit tests).
 - CoreAudio backend is implemented (AUHAL) but not yet run on macOS hardware; loopback capture is unsupported

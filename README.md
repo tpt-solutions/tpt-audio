@@ -26,12 +26,13 @@ provides the foundational crates for building non-destructive audio
 editors, DAWs, podcast tools, and game-audio middleware on top of raw PCM
 from [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence).
 
-Decoding runs on the [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence)
-codec suite (pure Rust, MIT OR Apache-2.0, pulled in as a git dependency):
-build with `--features tpt-av-audio/cadence` to enable WAV/AIFF/FLAC via
-cadence's real-time-safe decoders. Without the feature, WAV decoding falls
-back to a built-in, dependency-free decoder so CI and fresh clones still
-build without an Apache-2.0-only dependency in the tree.
+Decoding can run on the [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence)
+codec suite (pure Rust, MIT OR Apache-2.0): build with
+`--features tpt-av-audio/cadence` to enable WAV/AIFF/FLAC via cadence's
+real-time-safe decoders. It is opt-in: without the feature, WAV decoding uses
+a built-in, dependency-free decoder. The workspace still lists tpt-cadence as a
+git dependency, so cargo fetches it from GitHub even with the feature off; this
+goes away once the cadence crates are published to crates.io.
 
 Plugin hosting supports [CLAP](https://cleveraudio.org/) via
 [`clack-host`](https://github.com/prokopyl/clack) (crates.io, MIT OR
@@ -87,17 +88,20 @@ cargo add tpt-av-audio
 ```rust
 use tpt_av_audio::{Engine, Session};
 
-let mut engine = Engine::new(Session::new("demo", 48_000), 512, 2)?;
-let voice = engine.load_asset("voice.wav")?;   // decode + cache + register
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut engine = Engine::new(Session::new("demo", 48_000), 512, 2)?;
+    let voice = engine.load_asset("voice.wav")?;   // decode + cache + register
 
-let mut session = engine.session();
-let track = session.add_track("vocals");
-let clip = tpt_av_audio::Clip::new(session.generate_clip_id(), voice, 0, 48_000);
-session.track_mut(track).unwrap().insert_clip(clip);
-engine.set_session(session);
+    let mut session = engine.session();
+    let track = session.add_track("vocals");
+    let clip = tpt_av_audio::Clip::new(session.generate_clip_id(), voice, 0, 48_000);
+    session.track_mut(track).unwrap().insert_clip(clip);
+    engine.set_session(session);
 
-let mut out = tpt_av_audio::AudioBuffer::new(512, 2);
-engine.render(&mut out)?;                      // 512 mixed frames, RT-safe
+    let mut out = tpt_av_audio::AudioBuffer::new(512, 2);
+    engine.render(&mut out)?;                      // 512 mixed frames, RT-safe
+    Ok(())
+}
 ```
 
 More:
@@ -117,8 +121,12 @@ cargo run -p tpt-av-audio --example play_file -- demo.wav
 cargo run -p tpt-av-audio --example hello_render
 ```
 
-See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough. To report issues
-or request features, see [CONTRIBUTING.md](CONTRIBUTING.md).
+See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough, and
+[docs/WHICH_CRATE.md](docs/WHICH_CRATE.md) if you are choosing between this and
+rodio, cpal, symphonia, or kira. The `tpt-av` command-line tool
+(`cargo run -p tpt-av-audio --bin tpt-av -- <command>`) covers `inspect`, `convert`,
+`validate`, and `render`; it prints usage when given bad arguments. To report issues or request
+features, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

@@ -1,0 +1,53 @@
+name: Bug report
+description: Something in a tpt-av-audio-* crate is broken or behaves unexpectedly
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Pull requests are not accepted (see CONTRIBUTING.md); issues are triaged by the maintainer.
+  - type: input
+    id: crates
+    attributes:
+      label: Crate(s) and version(s)
+      description: For example `tpt-av-audio 0.1.0` or `tpt-av-audio-io` from git commit `abc1234`.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: A minimal example or code snippet is the most useful thing you can add.
+      render: rust
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: Include the full error message or output if there is one.
+    validations:
+      required: true
+  - type: dropdown
+    id: backend
+    attributes:
+      label: Platform and audio backend
+      options:
+        - Windows (WASAPI)
+        - Linux (PipeWire)
+        - macOS (CoreAudio)
+        - No audio device (offline render or null backend)
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: rust
+    attributes:
+      label: Rust version
+      description: Output of `rustc --version`.

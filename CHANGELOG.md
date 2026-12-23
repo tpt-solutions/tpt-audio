@@ -14,7 +14,7 @@ Pre-release builds use the `-alpha.N` / `-beta.N` / `-rc.N` suffixes (e.g. `0.1.
 All crates in the workspace share a single version number defined in the root
 `Cargo.toml` (`workspace.package.version`).
 
-## [0.2.0] — Engine pivot (unreleased)
+## [0.1.0] — Engine pivot (unreleased)
 
 This release pivots the repository from the **router/mixer desktop app** into
 the **`tpt-av-audio-*` non-destructive audio engine library workspace**
@@ -22,6 +22,38 @@ described in `spec2.txt`. The complete old app (crates, installer manifests,
 packaging, signing/website docs, `spec.txt`) has been split out into its own
 repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 (formerly archived here under `legacy/`).
+
+### Added — review pass 2 (2026-12-24)
+- **`tpt-av` command-line tool** (`tpt-av-audio`): `inspect`, `convert`, `validate`
+  (session JSON checks: unknown assets, missing audio files, clips reading past the
+  end of their source), and `render` (session JSON to WAV).
+- **Cookbook examples** in `tpt-av-audio/examples/`: `cookbook_undo_redo`,
+  `cookbook_offline_export`, `cookbook_session_file`, `cookbook_loop_region`,
+  `cookbook_metering`, `cookbook_custom_node`, `cookbook_ducking`,
+  `cookbook_waveform_overview`, and `cookbook_clap_host` (needs `--features clap`).
+- **Golden-audio regression test**: a fixed reference render is hashed and compared on every
+  test run, so DSP changes show up as failures.
+- **Session format version**: `Session` writes `format_version` (currently `1`). Files without
+  the field load as version 1; files from newer versions are rejected with a clear error.
+- **RF64 output** (`Container::Rf64`) for WAV files larger than 4 GiB. The offline exporter and
+  `tpt-av convert` select it automatically when the data would not fit in classic RIFF.
+- **WASM check**: `utils`, `timeline`, and `core` compile for `wasm32-unknown-unknown`, guarded by a
+  CI job.
+- **Issue templates** for bug reports and feature requests.
+- **`docs/WHICH_CRATE.md`**: how tpt-audio compares with rodio, cpal, symphonia, and kira.
+
+### Fixed — review pass 2
+- **WAV export past 4 GiB** wrote a corrupt header (the byte counter overflowed a `u32`).
+  Writes past the RIFF limit now return an error. RF64 output is not yet implemented.
+- **PipeWire capture** padded with silence on EOF, hiding a dead `pw-cat` or an unplugged
+  device. EOF is now an error, surfaced through `StreamHandle::take_errors`.
+- **`Engine::new` and `insert_pcm`** accepted invalid input (zero channels, zero buffer size,
+  partial frames). They now return `InvalidConfig` errors.
+
+### Changed — review pass 2
+- **`WavReader::duration()` returns `u64`** (was `u32`), so long files do not overflow.
+- **`tpt-av-audio-core` has no default features.** The `cadence` feature is opt-in. Cargo still
+  fetches the tpt-cadence git dependency to resolve the lockfile.
 
 ### Added — engine workspace
 - **`tpt-av-audio-utils`** — dependency-free foundation: `Sample` conversions
