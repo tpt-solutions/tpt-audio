@@ -120,6 +120,13 @@ mod tests {
             }));
         }
 
+        // Start updating only once a reader has run. Otherwise the writer can
+        // finish all its updates and raise `stop` before either reader thread
+        // is scheduled, and the `reads > 0` check fails (seen ~1 run in 70).
+        while reads.load(Ordering::Relaxed) == 0 {
+            thread::yield_now();
+        }
+
         for i in 0..1_000u32 {
             let mut s = Session::new(format!("rev{i}"), 48_000);
             s.sample_rate = 48_000;

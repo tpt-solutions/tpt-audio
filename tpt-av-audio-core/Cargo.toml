@@ -24,10 +24,12 @@ tpt-av-cadence-flac = { workspace = true, optional = true }
 
 [features]
 # Decode through the tpt-cadence codec suite (GitHub git dependency): WAV,
-# AIFF, and FLAC via cadence's real-time-safe decoders. On by default. Without
-# it (`default-features = false`), WAV decoding falls back to the built-in,
-# dependency-free decoder and AIFF/FLAC are unavailable.
-default = ["cadence"]
+# AIFF, and FLAC via cadence's real-time-safe decoders. Opt-in, so default
+# builds of the engine decode with the built-in WAV decoder and AIFF/FLAC are
+# unavailable unless this feature is enabled. CI exercises it in the `cadence`
+# job. Note: cargo still fetches the git dependency to resolve the lockfile,
+# so a GitHub fetch happens even with the feature off.
+default = []
 cadence = [
     "dep:tpt-av-cadence-core",
     "dep:tpt-av-cadence-wav",
