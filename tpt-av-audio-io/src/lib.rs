@@ -21,6 +21,7 @@
 pub mod backend;
 pub mod device;
 pub mod router;
+mod rt;
 pub mod stream;
 
 // Lock-free sample ring for the CoreAudio backend. Built elsewhere only for its unit tests.

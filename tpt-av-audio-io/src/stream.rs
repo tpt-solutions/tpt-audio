@@ -63,6 +63,8 @@ pub trait DeviceReader: Send {
 struct StreamControl {
     running: AtomicBool,
     errors: Mutex<Vec<AudioError>>,
+    /// Set by the driver thread once it has asked the OS for real-time priority.
+    realtime: AtomicBool,
 }
 
 impl StreamControl {
@@ -70,6 +72,7 @@ impl StreamControl {
         Self {
             running: AtomicBool::new(false),
             errors: Mutex::new(Vec::new()),
+            realtime: AtomicBool::new(false),
         }
     }
 
@@ -102,6 +105,13 @@ impl StreamHandle {
             .lock()
             .map(|mut e| std::mem::take(&mut *e))
             .unwrap_or_default()
+    }
+
+    /// Whether the driver thread was granted real-time scheduling (MMCSS on
+    /// Windows). Reads `false` until the thread has started, and on platforms
+    /// where no boost is implemented.
+    pub fn has_realtime_priority(&self) -> bool {
+        self.control.realtime.load(Ordering::SeqCst)
     }
 
     /// Signals the driver thread to stop and joins it.
@@ -141,6 +151,10 @@ impl OutputStream {
             .name(format!("tpt-audio-out:{}", device.id.0))
             .spawn(move || {
                 let mut buffer = AudioBuffer::new(config.buffer_size, config.channels);
+                let rt = crate::rt::RealtimeGuard::enter();
+                thread_control
+                    .realtime
+                    .store(rt.is_active(), Ordering::SeqCst);
                 let mut writer = writer;
                 while thread_control.running.load(Ordering::SeqCst) {
                     callback(&mut buffer);
@@ -182,6 +196,10 @@ impl InputStream {
             .name(format!("tpt-audio-in:{}", device.id.0))
             .spawn(move || {
                 let mut buffer = AudioBuffer::new(config.buffer_size, config.channels);
+                let rt = crate::rt::RealtimeGuard::enter();
+                thread_control
+                    .realtime
+                    .store(rt.is_active(), Ordering::SeqCst);
                 let mut reader = reader;
                 while thread_control.running.load(Ordering::SeqCst) {
                     match reader.read(&mut buffer) {
@@ -208,4 +226,69 @@ impl InputStream {
 pub(crate) fn pace_by_buffer_duration(config: StreamConfig) {
     let micros = (config.buffer_size as f64 / config.sample_rate as f64 * 1_000_000.0) as u64;
     thread::sleep(Duration::from_micros(micros.max(1_000)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::device::{DeviceId, Direction};
+    use std::sync::atomic::AtomicBool;
+
+    /// Signals on its first read, which only happens after the driver thread
+    /// has run its startup code (including the real-time request).
+    struct SignallingReader {
+        started: Arc<AtomicBool>,
+    }
+
+    impl DeviceReader for SignallingReader {
+        fn read(&mut self, buffer: &mut AudioBuffer) -> Result<(), AudioError> {
+            self.started.store(true, Ordering::SeqCst);
+            buffer.data.iter_mut().for_each(|s| *s = 0.0);
+            thread::sleep(Duration::from_millis(1));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn input_driver_reports_realtime_grant() {
+        let device = AudioDevice {
+            id: DeviceId("rt-test".into()),
+            name: "rt-test".into(),
+            direction: Direction::Input,
+            input_channels: 2,
+            output_channels: 0,
+            sample_rates: vec![48_000],
+            buffer_sizes: vec![128],
+            is_default: false,
+        };
+        let config = StreamConfig {
+            sample_rate: 48_000,
+            channels: 2,
+            buffer_size: 128,
+        };
+        let started = Arc::new(AtomicBool::new(false));
+        let reader = SignallingReader {
+            started: Arc::clone(&started),
+        };
+        let mut stream = InputStream::start(
+            &device,
+            config,
+            Box::new(reader),
+            Box::new(|_: &AudioBuffer| {}),
+        )
+        .unwrap();
+
+        let mut waited = 0;
+        while !started.load(Ordering::SeqCst) && waited < 2_000 {
+            thread::sleep(Duration::from_millis(1));
+            waited += 1;
+        }
+        assert!(
+            started.load(Ordering::SeqCst),
+            "driver thread never started"
+        );
+        // Windows grants MMCSS on this machine; other platforms have no boost yet.
+        assert_eq!(stream.has_realtime_priority(), cfg!(target_os = "windows"));
+        stream.stop();
+    }
 }
