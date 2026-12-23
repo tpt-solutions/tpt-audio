@@ -92,9 +92,26 @@ impl IdGenerator {
     }
 }
 
+/// The session JSON format version this build writes and fully understands.
+///
+/// Bump on any change to the serialized shape that old readers would
+/// misinterpret. Additive, `serde(default)`-compatible changes can keep the
+/// same version.
+pub const SESSION_FORMAT_VERSION: u32 = 1;
+
+/// Files saved before `format_version` existed have no such field; they are
+/// format 1, the first versioned layout.
+fn legacy_format_version() -> u32 {
+    1
+}
+
 /// A complete audio editing session.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Session {
+    /// Version of the on-disk JSON layout (see [`SESSION_FORMAT_VERSION`]).
+    /// Written by [`Session::save`]; checked by [`Session::load`].
+    #[serde(default = "legacy_format_version")]
+    pub format_version: u32,
     /// Unique session identifier.
     pub id: SessionId,
     /// Session name (e.g. "My Podcast Episode 1").
@@ -115,6 +132,7 @@ impl Session {
     /// Creates an empty session at `sample_rate` named `name`.
     pub fn new(name: impl Into<String>, sample_rate: u32) -> Self {
         Self {
+            format_version: SESSION_FORMAT_VERSION,
             id: SessionId(1),
             name: name.into(),
             sample_rate,
@@ -193,23 +211,40 @@ impl Session {
     ///
     /// Asset `file_path`s are stored as-is; save from the session's own
     /// working directory (or use relative paths) for portable documents.
+    /// Always writes the current [`SESSION_FORMAT_VERSION`].
     pub fn save(&self, path: impl AsRef<std::path::Path>) -> Result<(), AudioError> {
-        let json = serde_json::to_string_pretty(self)
+        let mut doc = self.clone();
+        doc.format_version = SESSION_FORMAT_VERSION;
+        let json = serde_json::to_string_pretty(&doc)
             .map_err(|e| AudioError::InvalidConfig(format!("session serialize: {e}")))?;
         std::fs::write(path, json).map_err(AudioError::Io)
     }
 
     /// Loads a session previously written by [`Session::save`].
+    ///
+    /// Fails with a clear message if the file was written by a newer
+    /// format version than this build understands, rather than
+    /// misreading it.
     pub fn load(path: impl AsRef<std::path::Path>) -> Result<Self, AudioError> {
         let json = std::fs::read_to_string(path).map_err(AudioError::Io)?;
-        serde_json::from_str(&json)
-            .map_err(|e| AudioError::InvalidConfig(format!("session deserialize: {e}")))
+        let session: Session = serde_json::from_str(&json)
+            .map_err(|e| AudioError::InvalidConfig(format!("session deserialize: {e}")))?;
+        match session.format_version {
+            0 => Err(AudioError::InvalidConfig(
+                "session format version 0 is not valid".into(),
+            )),
+            v if v > SESSION_FORMAT_VERSION => Err(AudioError::InvalidConfig(format!(
+                "session format version {v} is newer than supported version {SESSION_FORMAT_VERSION}; upgrade tpt-av-audio-timeline"
+            ))),
+            _ => Ok(session),
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::clip::Clip;
 
     #[test]
     fn add_and_remove_tracks() {
@@ -336,5 +371,70 @@ mod tests {
         assert_eq!(back, s);
         assert_eq!(back.name, "Podcast");
         assert_eq!(back.sample_rate, 44_100);
+    }
+
+    fn temp_session_path(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join("tpt-av-audio-timeline-session-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join(format!("{tag}-{}.json", std::process::id()))
+    }
+
+    #[test]
+    fn save_writes_current_format_version() {
+        let path = temp_session_path("save-version");
+        Session::new("v", 48_000).save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&format!("\"format_version\": {SESSION_FORMAT_VERSION}")));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn save_is_byte_for_byte_deterministic() {
+        // Reviewable session diffs depend on identical input giving identical bytes.
+        let build = || {
+            let mut s = Session::new("det", 48_000);
+            let t = s.add_track("a");
+            let c = s.generate_clip_id();
+            s.track_mut(t)
+                .unwrap()
+                .insert_clip(Clip::new(c, AssetId(1), 0, 4_800));
+            s
+        };
+        let a = temp_session_path("det-a");
+        let b = temp_session_path("det-b");
+        build().save(&a).unwrap();
+        build().save(&b).unwrap();
+        assert_eq!(std::fs::read(&a).unwrap(), std::fs::read(&b).unwrap());
+        let _ = std::fs::remove_file(&a);
+        let _ = std::fs::remove_file(&b);
+    }
+
+    #[test]
+    fn loads_legacy_file_without_version_as_format_1() {
+        let path = temp_session_path("legacy");
+        let mut json: serde_json::Value =
+            serde_json::to_value(Session::new("old", 44_100)).unwrap();
+        json.as_object_mut().unwrap().remove("format_version");
+        std::fs::write(&path, json.to_string()).unwrap();
+        let loaded = Session::load(&path).unwrap();
+        assert_eq!(loaded.format_version, 1);
+        assert_eq!(loaded.name, "old");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn rejects_newer_and_zero_format_versions() {
+        let path = temp_session_path("future");
+        for bad in [0u32, SESSION_FORMAT_VERSION + 1] {
+            let mut s = Session::new("f", 48_000);
+            s.format_version = bad;
+            // Write directly: `save` would stamp the current version.
+            std::fs::write(&path, serde_json::to_string(&s).unwrap()).unwrap();
+            assert!(
+                matches!(Session::load(&path), Err(AudioError::InvalidConfig(_))),
+                "version {bad} should be rejected"
+            );
+        }
+        let _ = std::fs::remove_file(&path);
     }
 }
