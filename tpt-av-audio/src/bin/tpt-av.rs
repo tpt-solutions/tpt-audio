@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! tpt-av inspect <file>
-//! tpt-av convert <input> <output.wav> [--format pcm16|pcm24|float32]
+//! tpt-av convert <input> <output> [--format pcm16|pcm24|float32|flac16|flac24]
 //! tpt-av validate <session.json>
-//! tpt-av render <session.json> <output.wav> [--format pcm16|pcm24|float32]
+//! tpt-av render <session.json> <output> [--format pcm16|pcm24|float32|flac16|flac24]
 //! ```
 //!
 //! Decoding uses the built-in decoders: WAV always, and AIFF/FLAC when the
@@ -15,16 +15,14 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use tpt_av_audio::core_engine::decode::{decode_file, DecodeRegistry};
-use tpt_av_audio::offline::render_session_to_wav_opts;
+use tpt_av_audio::offline::{render_session_to_file, AudioFileSink, ExportFormat};
 use tpt_av_audio::timeline::Session;
-use tpt_av_audio::utils::wav::{container_for_data_bytes, SampleFormat, WavSpec, WavWriter};
-use tpt_av_audio::WavExportFormat;
 
 const USAGE: &str = "usage:
   tpt-av inspect <file>
-  tpt-av convert <input> <output.wav> [--format pcm16|pcm24|float32]
+  tpt-av convert <input> <output> [--format pcm16|pcm24|float32|flac16|flac24]
   tpt-av validate <session.json>
-  tpt-av render <session.json> <output.wav> [--format pcm16|pcm24|float32]";
+  tpt-av render <session.json> <output> [--format pcm16|pcm24|float32|flac16|flac24]";
 
 enum CliError {
     /// Bad arguments: print the usage text and exit with status 2.
@@ -107,17 +105,19 @@ fn dbfs(x: f32) -> String {
 }
 
 /// Splits `args` into positionals and an optional `--format` flag.
-fn parse_format_flag(args: &[String]) -> Result<(Vec<&str>, WavExportFormat), CliError> {
-    let mut format = WavExportFormat::Pcm16;
+fn parse_format_flag(args: &[String]) -> Result<(Vec<&str>, ExportFormat), CliError> {
+    let mut format = ExportFormat::Pcm16;
     let mut positional: Vec<&str> = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         if arg == "--format" {
             let value = iter.next().ok_or_else(|| usage("--format needs a value"))?;
             format = match value.as_str() {
-                "pcm16" => WavExportFormat::Pcm16,
-                "pcm24" => WavExportFormat::Pcm24,
-                "float32" => WavExportFormat::Float32,
+                "pcm16" => ExportFormat::Pcm16,
+                "pcm24" => ExportFormat::Pcm24,
+                "float32" => ExportFormat::Float32,
+                "flac16" => ExportFormat::Flac16,
+                "flac24" => ExportFormat::Flac24,
                 other => return Err(usage(format!("unknown format '{other}'"))),
             };
         } else {
@@ -131,10 +131,10 @@ fn render(args: &[String]) -> Result<(), CliError> {
     let (positional, format) = parse_format_flag(args)?;
     let (input, output) = match positional.as_slice() {
         [input, output] => (*input, *output),
-        _ => return Err(usage("render needs a <session.json> and an <output.wav>")),
+        _ => return Err(usage("render needs a <session.json> and an <output>")),
     };
     let session = Session::load(input).map_err(failed)?;
-    render_session_to_wav_opts(&session, output, format).map_err(failed)?;
+    render_session_to_file(&session, output, format).map_err(failed)?;
     println!(
         "rendered {output}: {:.3} s, {} Hz, 2 ch, {format:?}",
         session.duration_frames() as f64 / f64::from(session.sample_rate.max(1)),
@@ -211,38 +211,21 @@ fn convert(args: &[String]) -> Result<(), CliError> {
     let (positional, format) = parse_format_flag(args)?;
     let (input, output) = match positional.as_slice() {
         [input, output] => (*input, *output),
-        _ => return Err(usage("convert needs an <input> and an <output.wav>")),
+        _ => return Err(usage("convert needs an <input> and an <output>")),
     };
 
     let decoded =
         decode_file(&DecodeRegistry::with_builtins(), Path::new(input)).map_err(failed)?;
-    let (bits_per_sample, sample_format) = match format {
-        WavExportFormat::Pcm16 => (16, SampleFormat::Int),
-        WavExportFormat::Pcm24 => (24, SampleFormat::Int),
-        WavExportFormat::Float32 => (32, SampleFormat::Float),
-    };
-    let spec = WavSpec {
-        channels: decoded.channels,
-        sample_rate: decoded.sample_rate,
-        bits_per_sample,
-        sample_format,
-    };
-
-    let bytes_per_sample = u64::from(spec.bits_per_sample / 8);
-    let data_bytes = decoded.data.len() as u64 * bytes_per_sample;
-    let mut writer =
-        WavWriter::create_with_container(output, spec, container_for_data_bytes(data_bytes))
-            .map_err(failed)?;
-    for &sample in &decoded.data {
-        let s = sample.clamp(-1.0, 1.0);
-        match format {
-            WavExportFormat::Pcm16 => writer.write_sample((s * 32_767.0) as i16),
-            WavExportFormat::Pcm24 => writer.write_sample((s * 8_388_607.0) as i32),
-            WavExportFormat::Float32 => writer.write_sample(s),
-        }
-        .map_err(failed)?;
-    }
-    writer.finalize().map_err(failed)?;
+    let mut sink = AudioFileSink::create(
+        output,
+        format,
+        decoded.channels,
+        decoded.sample_rate,
+        decoded.frames(),
+    )
+    .map_err(failed)?;
+    sink.write(&decoded.data).map_err(failed)?;
+    sink.finish().map_err(failed)?;
 
     println!(
         "wrote {output}: {} frames, {} Hz, {} ch, {format:?}",

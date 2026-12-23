@@ -1,15 +1,18 @@
 //! Offline rendering: session → WAV file, no audio device needed.
 
+use std::fs::File;
+use std::io::BufWriter;
 use std::path::Path;
 use std::sync::Arc;
 
 use tpt_av_audio_core::decode::decode_file;
 use tpt_av_audio_core::{AssetPcm, AssetStore, DecodeRegistry, TimelineRenderer, TimelineState};
 use tpt_av_audio_timeline::Session;
+use tpt_av_audio_utils::flac::{FlacSpec, FlacWriter};
 use tpt_av_audio_utils::wav::{container_for_data_bytes, SampleFormat, WavSpec, WavWriter};
 use tpt_av_audio_utils::{AudioBuffer, AudioError};
 
-/// Output format for the offline renderer.
+/// Output format for the offline WAV renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WavExportFormat {
     /// 16-bit PCM (the default: universally compatible).
@@ -21,18 +24,122 @@ pub enum WavExportFormat {
     Float32,
 }
 
-impl WavExportFormat {
-    fn spec_for(self, sample_rate: u32, channels: u16) -> WavSpec {
-        let (bits_per_sample, sample_format) = match self {
-            Self::Pcm16 => (16, SampleFormat::Int),
-            Self::Pcm24 => (24, SampleFormat::Int),
-            Self::Float32 => (32, SampleFormat::Float),
+/// Every format an offline render or convert can write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ExportFormat {
+    /// 16-bit WAV (the default: universally compatible).
+    #[default]
+    Pcm16,
+    /// 24-bit WAV.
+    Pcm24,
+    /// 32-bit IEEE float WAV.
+    Float32,
+    /// 16-bit FLAC: lossless, typically about half the size of 16-bit WAV.
+    Flac16,
+    /// 24-bit FLAC: lossless.
+    Flac24,
+}
+
+impl From<WavExportFormat> for ExportFormat {
+    fn from(format: WavExportFormat) -> Self {
+        match format {
+            WavExportFormat::Pcm16 => Self::Pcm16,
+            WavExportFormat::Pcm24 => Self::Pcm24,
+            WavExportFormat::Float32 => Self::Float32,
+        }
+    }
+}
+
+enum SinkInner {
+    Wav(WavWriter<BufWriter<File>>),
+    Flac(FlacWriter<BufWriter<File>>),
+}
+
+/// Streams interleaved `f32` audio into a WAV or FLAC file, quantizing as the
+/// chosen format requires. WAV's container (RIFF or RF64) is chosen up front
+/// from `total_frames`, so a long export never writes an invalid RIFF header.
+pub struct AudioFileSink {
+    format: ExportFormat,
+    inner: SinkInner,
+}
+
+impl AudioFileSink {
+    /// Creates `path` for `format`. `total_frames` is needed only by WAV, to
+    /// pick its container before any audio is written.
+    pub fn create(
+        path: impl AsRef<Path>,
+        format: ExportFormat,
+        channels: u16,
+        sample_rate: u32,
+        total_frames: u64,
+    ) -> Result<Self, AudioError> {
+        let inner = match format {
+            ExportFormat::Flac16 => SinkInner::Flac(FlacWriter::create(
+                path,
+                FlacSpec {
+                    channels,
+                    sample_rate,
+                    bits_per_sample: 16,
+                },
+            )?),
+            ExportFormat::Flac24 => SinkInner::Flac(FlacWriter::create(
+                path,
+                FlacSpec {
+                    channels,
+                    sample_rate,
+                    bits_per_sample: 24,
+                },
+            )?),
+            wav => {
+                let (bits_per_sample, sample_format) = match wav {
+                    ExportFormat::Pcm16 => (16, SampleFormat::Int),
+                    ExportFormat::Pcm24 => (24, SampleFormat::Int),
+                    _ => (32, SampleFormat::Float),
+                };
+                let spec = WavSpec {
+                    channels,
+                    sample_rate,
+                    bits_per_sample,
+                    sample_format,
+                };
+                let data_bytes =
+                    total_frames * u64::from(channels) * u64::from(bits_per_sample / 8);
+                SinkInner::Wav(WavWriter::create_with_container(
+                    path,
+                    spec,
+                    container_for_data_bytes(data_bytes),
+                )?)
+            }
         };
-        WavSpec {
-            channels,
-            sample_rate,
-            bits_per_sample,
-            sample_format,
+        Ok(Self { format, inner })
+    }
+
+    /// Appends interleaved samples. Values outside `-1.0..=1.0` are clamped.
+    pub fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        for &sample in samples {
+            let s = sample.clamp(-1.0, 1.0);
+            match (&mut self.inner, self.format) {
+                (SinkInner::Wav(w), ExportFormat::Pcm16) => {
+                    w.write_sample((s * 32_767.0) as i16)?;
+                }
+                (SinkInner::Wav(w), ExportFormat::Pcm24) => {
+                    w.write_sample((s * 8_388_607.0) as i32)?;
+                }
+                (SinkInner::Wav(w), _) => w.write_sample(s)?,
+                (SinkInner::Flac(w), ExportFormat::Flac24) => {
+                    w.write_sample((s * 8_388_607.0) as i32)?;
+                }
+                (SinkInner::Flac(w), _) => w.write_sample((s * 32_767.0) as i32)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Completes the file. Call this exactly once, after the last `write`.
+    pub fn finish(self) -> Result<(), AudioError> {
+        match self.inner {
+            SinkInner::Wav(w) => w.finalize(),
+            SinkInner::Flac(w) => w.finalize().map(|_| ()),
         }
     }
 }
@@ -55,6 +162,15 @@ pub fn render_session_to_wav_opts(
     output: impl AsRef<Path>,
     format: WavExportFormat,
 ) -> Result<(), AudioError> {
+    render_session_to_file(session, output, format.into())
+}
+
+/// [`render_session_to_wav_opts`] for any [`ExportFormat`], including FLAC.
+pub fn render_session_to_file(
+    session: &Session,
+    output: impl AsRef<Path>,
+    format: ExportFormat,
+) -> Result<(), AudioError> {
     let store = Arc::new(AssetStore::new());
     let registry = DecodeRegistry::with_builtins();
     for asset in &session.assets {
@@ -68,7 +184,7 @@ pub fn render_session_to_wav_opts(
             },
         );
     }
-    render_with_store_opts(session, store, output, format)
+    render_with_store_to(session, store, output, format)
 }
 
 /// Renders `session` using an already-populated [`AssetStore`] (synthetic
@@ -88,6 +204,16 @@ pub fn render_with_store_opts(
     output: impl AsRef<Path>,
     format: WavExportFormat,
 ) -> Result<(), AudioError> {
+    render_with_store_to(session, store, output, format.into())
+}
+
+/// [`render_with_store`] for any [`ExportFormat`], including FLAC.
+pub fn render_with_store_to(
+    session: &Session,
+    store: Arc<AssetStore>,
+    output: impl AsRef<Path>,
+    format: ExportFormat,
+) -> Result<(), AudioError> {
     const CHANNELS: u16 = 2;
     const BUFFER_FRAMES: usize = 1_024;
 
@@ -95,15 +221,8 @@ pub fn render_with_store_opts(
     let mut renderer = TimelineRenderer::new(Arc::clone(&state), store);
     renderer.prepare(BUFFER_FRAMES, CHANNELS);
 
-    let spec = format.spec_for(session.sample_rate, CHANNELS);
     let total = session.duration_frames();
-    // Classic RIFF caps at 4 GiB of audio data; longer exports switch to RF64.
-    let data_bytes = total * u64::from(CHANNELS) * u64::from(spec.bits_per_sample / 8);
-    let mut writer = WavWriter::create_with_container(
-        output.as_ref(),
-        spec,
-        container_for_data_bytes(data_bytes),
-    )?;
+    let mut sink = AudioFileSink::create(output, format, CHANNELS, session.sample_rate, total)?;
 
     let mut buffer = AudioBuffer::new(BUFFER_FRAMES, CHANNELS);
     while renderer.position() < total {
@@ -112,19 +231,9 @@ pub fn render_with_store_opts(
         // at a buffer boundary.
         let frames_to_write = ((total - renderer.position()).min(buffer.frames as u64)) as usize;
         renderer.render(&mut buffer)?;
-        for frame in 0..frames_to_write {
-            for ch in 0..CHANNELS as usize {
-                let sample = buffer.data[frame * CHANNELS as usize + ch].clamp(-1.0, 1.0);
-                match format {
-                    WavExportFormat::Pcm16 => writer.write_sample((sample * 32_767.0) as i16)?,
-                    WavExportFormat::Pcm24 => writer.write_sample((sample * 8_388_607.0) as i32)?,
-                    WavExportFormat::Float32 => writer.write_sample(sample)?,
-                }
-            }
-        }
+        sink.write(&buffer.data[..frames_to_write * CHANNELS as usize])?;
     }
-    writer.finalize()?;
-    Ok(())
+    sink.finish()
 }
 
 #[cfg(test)]
@@ -198,6 +307,48 @@ mod tests {
             assert_eq!(reader.duration(), 4_800);
             let _ = std::fs::remove_file(&out);
         }
+    }
+
+    #[test]
+    fn flac_export_writes_a_flac_stream() {
+        let dir = std::env::temp_dir().join("tpt-av-audio-offline-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("export.flac");
+        let (session, store) = tone_session();
+        render_with_store_to(&session, Arc::new(store), &out, ExportFormat::Flac24).unwrap();
+
+        let bytes = std::fs::read(&out).unwrap();
+        assert_eq!(&bytes[0..4], b"fLaC");
+        // STREAMINFO's packed word: bits_per_sample - 1 sits at bit 36.
+        let packed = u64::from_be_bytes(bytes[18..26].try_into().unwrap());
+        assert_eq!((packed >> 36) & 0x1F, 23, "24-bit stream");
+        assert_eq!(packed & ((1 << 36) - 1), 4_800, "total samples per channel");
+        let _ = std::fs::remove_file(&out);
+    }
+
+    /// Decodes a FLAC export and the matching 16-bit WAV through the same
+    /// decoder path: the samples must be identical, bit for bit.
+    #[cfg(feature = "cadence")]
+    #[test]
+    fn flac16_export_decodes_to_the_same_samples_as_pcm16_wav() {
+        let dir = std::env::temp_dir().join("tpt-av-audio-offline-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let wav = dir.join("roundtrip_ref.wav");
+        let flac = dir.join("roundtrip.flac");
+        let (session, store) = tone_session();
+        let store = Arc::new(store);
+        render_with_store_to(&session, Arc::clone(&store), &wav, ExportFormat::Pcm16).unwrap();
+        render_with_store_to(&session, store, &flac, ExportFormat::Flac16).unwrap();
+
+        let registry = DecodeRegistry::with_builtins();
+        let from_wav = decode_file(&registry, &wav).unwrap();
+        let from_flac = decode_file(&registry, &flac).unwrap();
+        assert_eq!(from_flac.sample_rate, from_wav.sample_rate);
+        assert_eq!(from_flac.channels, from_wav.channels);
+        assert_eq!(from_flac.frames(), 4_800);
+        assert_eq!(from_flac.data, from_wav.data);
+        let _ = std::fs::remove_file(&wav);
+        let _ = std::fs::remove_file(&flac);
     }
 
     /// FNV-1a 64-bit: tiny, dependency-free, and identical on every platform.

@@ -39,7 +39,7 @@ pub mod player;
 #[cfg(feature = "clap")]
 pub mod plugin_bridge;
 
-pub use offline::WavExportFormat;
+pub use offline::{AudioFileSink, ExportFormat, WavExportFormat};
 
 pub use engine::Engine;
 pub use player::{play_file, play_file_blocking, Playback};
