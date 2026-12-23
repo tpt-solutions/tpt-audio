@@ -19,7 +19,8 @@ underneath it.
 | [`buffer`] | [`AudioBuffer`] — the canonical interleaved sample buffer used everywhere in the engine, with `mix`, `apply_gain`, per-channel read/write, and `peak`/`rms`/`combined_peak` level metering. |
 | [`time`] | Frame/second/[`Milliseconds`] conversions with saturating arithmetic (no panics on the audio path). |
 | [`error`] | [`AudioError`] — the one error enum shared across the whole workspace (backend failures, decode errors, invalid edits, missing assets, …). |
-| [`wav`] | A minimal RIFF/WAVE reader and writer: 8/16/24/32-bit integer PCM and 32-bit IEEE float, canonical (non-extensible) headers, any channel count. Not a general-purpose WAV library — see [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence) (opt-in via the `cadence` feature elsewhere in the workspace) for broader real-world WAV/AIFF/FLAC decoding. |
+| [`flac`] | A dependency-free FLAC encoder: 16/24-bit PCM, 1 to 8 channels, fixed-blocksize frames with fixed-predictor and Rice subframes. STREAMINFO's MD5 is left zero. |
+| [`wav`] | A minimal RIFF/WAVE reader and writer: 8/16/24/32-bit integer PCM and 32-bit IEEE float (plain and `WAVE_FORMAT_EXTENSIBLE` headers), any channel count. Not a general-purpose WAV library — see [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence) (opt-in via the `cadence` feature elsewhere in the workspace) for broader real-world WAV/AIFF/FLAC decoding. |
 
 ## Why a WAV codec lives here
 

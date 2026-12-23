@@ -418,12 +418,29 @@ impl<R: Read> WavReader<R> {
                     let _byte_rate = u32::from_le_bytes(read_exact(&mut reader)?);
                     let block_align = u16::from_le_bytes(read_exact(&mut reader)?);
                     let bits_per_sample = u16::from_le_bytes(read_exact(&mut reader)?);
-                    skip(&mut reader, size as u64 - 16)?;
+
+                    // WAVE_FORMAT_EXTENSIBLE (0xFFFE, common in DAW output) keeps
+                    // the real format in the SubFormat GUID; its first two bytes
+                    // are the familiar format tag (1 = PCM, 3 = float).
+                    let mut effective_tag = format_tag;
+                    let mut consumed = 16u64;
+                    if format_tag == 0xFFFE {
+                        if size < 40 {
+                            return Err(decode_err(
+                                "WAVE_FORMAT_EXTENSIBLE fmt chunk shorter than 40 bytes",
+                            ));
+                        }
+                        // cbSize (2), valid bits (2), channel mask (4), SubFormat (16).
+                        let ext: [u8; 24] = read_exact(&mut reader)?;
+                        effective_tag = u16::from_le_bytes([ext[8], ext[9]]);
+                        consumed = 40;
+                    }
+                    skip(&mut reader, size as u64 - consumed)?;
 
                     if channels == 0 {
                         return Err(decode_err("WAV header declares 0 channels"));
                     }
-                    let sample_format = match format_tag {
+                    let sample_format = match effective_tag {
                         1 => SampleFormat::Int,
                         3 => SampleFormat::Float,
                         other => {
@@ -524,6 +541,38 @@ impl<'r, R: Read, S: WavSample> Iterator for WavSamples<'r, R, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_wave_format_extensible_pcm() {
+        // A 16-bit mono WAV whose fmt chunk uses WAVE_FORMAT_EXTENSIBLE with the
+        // PCM SubFormat GUID (the layout DAWs commonly write).
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend_from_slice(&40u32.to_le_bytes());
+        b.extend_from_slice(&0xFFFEu16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&8_000u32.to_le_bytes());
+        b.extend_from_slice(&16_000u32.to_le_bytes());
+        b.extend_from_slice(&2u16.to_le_bytes());
+        b.extend_from_slice(&16u16.to_le_bytes());
+        b.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+        b.extend_from_slice(&16u16.to_le_bytes()); // valid bits
+        b.extend_from_slice(&4u32.to_le_bytes()); // channel mask
+        b.extend_from_slice(&[
+            1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71,
+        ]);
+        b.extend_from_slice(b"data");
+        b.extend_from_slice(&4u32.to_le_bytes());
+        b.extend_from_slice(&1000i16.to_le_bytes());
+        b.extend_from_slice(&(-1000i16).to_le_bytes());
+
+        let mut reader = WavReader::new(std::io::Cursor::new(b)).unwrap();
+        assert_eq!(reader.spec().sample_format, SampleFormat::Int);
+        let got: Vec<i16> = reader.samples::<i16>().map(|s| s.unwrap()).collect();
+        assert_eq!(got, vec![1000, -1000]);
+    }
 
     fn round_trip_spec(spec: WavSpec, samples: &[i32]) -> Vec<i32> {
         let dir = std::env::temp_dir().join("tpt-av-audio-utils-wav-tests");
