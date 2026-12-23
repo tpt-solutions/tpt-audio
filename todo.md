@@ -288,7 +288,11 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   output is byte-for-byte unchanged. `WavReader` reads RF64 too. Not yet tested on a real >4 GiB file.
 - [ ] **Native `pipewire-rs` backend** to replace the `pw-cat` subprocess (latency, runtime dependency).
 - [ ] **CLAP GUI hosting.**
-- [ ] **FLAC / Ogg export** in addition to WAV.
+- [x] **FLAC export** (pure Rust, `tpt-av-audio-utils::flac`): 16/24-bit, 1 to 8 channels, exposed
+  through `ExportFormat` and `tpt-av --format flac16|flac24`. Verified with ffmpeg and the cadence
+  decoder. Limits: MD5 is zero, no partitioned Rice, no stereo decorrelation. Not yet done: a
+  libFLAC-level compression comparison, and FLAC on a real >4 GiB input.
+- [ ] **Ogg export** (Vorbis or Opus). Separate project: needs an encoder choice.
 - [ ] **EBU R128 loudness** (LUFS and true peak) in `dsp::meter`, plus a "-16 LUFS podcast" export target.
 
 ### Adoption and usability
@@ -299,7 +303,7 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `cookbook_clap_host` (needs `--features clap` and a `.clap` path). The CLAP example is compile-checked
   but not run: no plugin bundle is in the repo.
 - [x] **`tpt-av` CLI** (`tpt-av-audio/src/bin/tpt-av.rs`): `inspect` (rate, channels, duration,
-  peak, RMS) and `convert` (to PCM16, PCM24, or float32 WAV). Batch conversion is a shell loop for
+  peak, RMS) and `convert` (to PCM16, PCM24, float32 WAV, or FLAC16/FLAC24). Batch conversion is a shell loop for
   now; a native multi-file mode is open.
 - [ ] **`cargo generate` starter template**: CLI player, offline renderer, CI workflow.
 - [x] **"Which crate for me" page** (`docs/WHICH_CRATE.md`), comparing against rodio, cpal,

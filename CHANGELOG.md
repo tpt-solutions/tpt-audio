@@ -31,6 +31,8 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   `cookbook_offline_export`, `cookbook_session_file`, `cookbook_loop_region`,
   `cookbook_metering`, `cookbook_custom_node`, `cookbook_ducking`,
   `cookbook_waveform_overview`, and `cookbook_clap_host` (needs `--features clap`).
+- **WAV `WAVE_FORMAT_EXTENSIBLE` headers** (tag `0xFFFE`, common in DAW output) now read. The
+  reader previously rejected them as an unsupported format.
 - **Golden-audio regression test**: a fixed reference render is hashed and compared on every
   test run, so DSP changes show up as failures.
 - **Session format version**: `Session` writes `format_version` (currently `1`). Files without
@@ -43,6 +45,13 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   move to the user-interactive QoS class on macOS (not yet run on macOS hardware).
   `StreamHandle::has_realtime_priority()` reports whether the OS granted it. Linux (rtkit) is not
   implemented yet.
+- **FLAC export** (`tpt-av-audio-utils::flac::FlacWriter`): a dependency-free encoder for 16- and
+  24-bit PCM, 1 to 8 channels. Every frame is valid FLAC: constant, verbatim, or fixed-predictor
+  subframes with Rice coding. STREAMINFO's MD5 is left zero (a documented limit). Exposed as
+  `ExportFormat::Flac16` and `Flac24` through `render_session_to_file` / `render_with_store_to`,
+  the `AudioFileSink` streaming type, and `tpt-av convert|render --format flac16|flac24`. Verified
+  with ffmpeg (byte-identical decode at 8, 12.345, 44.1, 48, and 96 kHz). The cadence decoder
+  round-trips the same samples in a test.
 - **Issue templates** for bug reports and feature requests.
 - **`docs/WHICH_CRATE.md`**: how tpt-audio compares with rodio, cpal, symphonia, and kira.
 
