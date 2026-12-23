@@ -39,6 +39,9 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   `tpt-av convert` select it automatically when the data would not fit in classic RIFF.
 - **WASM check**: `utils`, `timeline`, and `core` compile for `wasm32-unknown-unknown`, guarded by a
   CI job.
+- **Real-time priority on Windows**: stream driver threads join MMCSS under the "Pro Audio" task.
+  `StreamHandle::has_realtime_priority()` reports whether the OS granted it. Linux (rtkit) and macOS
+  (QoS) are not implemented yet.
 - **Issue templates** for bug reports and feature requests.
 - **`docs/WHICH_CRATE.md`**: how tpt-audio compares with rodio, cpal, symphonia, and kira.
 
