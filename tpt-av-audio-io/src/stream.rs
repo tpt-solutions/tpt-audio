@@ -287,8 +287,11 @@ mod tests {
             started.load(Ordering::SeqCst),
             "driver thread never started"
         );
-        // Windows grants MMCSS on this machine; other platforms have no boost yet.
-        assert_eq!(stream.has_realtime_priority(), cfg!(target_os = "windows"));
+        // Windows (MMCSS) and macOS (QoS) grant the boost; Linux has none yet.
+        assert_eq!(
+            stream.has_realtime_priority(),
+            crate::rt::boost_implemented()
+        );
         stream.stop();
     }
 }
