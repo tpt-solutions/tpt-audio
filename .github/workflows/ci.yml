@@ -45,7 +45,7 @@ jobs:
       TPT_AUDIO_OS_TESTS: "1"
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -55,7 +55,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pipewire pipewire-bin wireplumber
+          sudo apt-get install -y pipewire pipewire-bin wireplumber dbus
 
       - name: Start PipeWire with a null sink (Linux)
         if: matrix.os == 'ubuntu-latest'
@@ -63,6 +63,13 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
           echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          # The runner has no session bus, and pipewire's rtkit/portal/jack
+          # modules try to autolaunch one. Start a private session bus so the
+          # daemons don't fail on it, and export its address to later steps.
+          DBUS_ADDR="unix:path=$XDG_RUNTIME_DIR/bus"
+          dbus-daemon --session --fork --nopidfile --address="$DBUS_ADDR" > "$RUNNER_TEMP/dbus.log" 2>&1
+          export DBUS_SESSION_BUS_ADDRESS="$DBUS_ADDR"
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_ADDR" >> "$GITHUB_ENV"
           setsid pipewire > "$RUNNER_TEMP/pipewire.log" 2>&1 &
           setsid wireplumber > "$RUNNER_TEMP/wireplumber.log" 2>&1 &
           for i in $(seq 1 30); do pw-cli info 0 >/dev/null 2>&1 && break; sleep 1; done
@@ -70,13 +77,14 @@ jobs:
           # Require an Audio/Sink node named ci-null, matching the fields the
           # backend's collect_devices reads (top-level "props" of Node objects).
           # A bare grep for "ci-null" would also match links or other objects.
+          # pw-dump nests Node properties under "info" -> "props".
           sink_ready() {
             pw-dump | python3 -c '
           import json, sys
           nodes = [o for o in json.load(sys.stdin) if str(o.get("type", "")).endswith(":Node")]
           ok = any(
-              (o.get("props") or {}).get("node.name") == "ci-null"
-              and (o.get("props") or {}).get("media.class") == "Audio/Sink"
+              ((o.get("info") or {}).get("props") or {}).get("node.name") == "ci-null"
+              and ((o.get("info") or {}).get("props") or {}).get("media.class") == "Audio/Sink"
               for o in nodes
           )
           sys.exit(0 if ok else 1)
@@ -89,7 +97,7 @@ jobs:
             pw-dump | python3 -c '
           import json, sys
           for o in json.load(sys.stdin):
-              p = o.get("props") or {}
+              p = (o.get("info") or {}).get("props") or {}
               if str(o.get("type", "")).endswith(":Node") and "media.class" in p:
                   print(p.get("media.class"), p.get("node.name"))
           ' || true
@@ -100,6 +108,10 @@ jobs:
       - name: Clippy (io crate, macOS)
         if: matrix.os == 'macos-latest'
         run: cargo clippy -p tpt-av-audio-io -- -D warnings
+
+      - name: Audio hardware inventory (macOS)
+        if: matrix.os == 'macos-latest'
+        run: system_profiler SPAudioDataType || true
 
       - name: Unit tests (io crate)
         run: cargo test -p tpt-av-audio-io
@@ -127,7 +139,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -144,7 +156,7 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -190,3 +202,19 @@ jobs:
 
       - name: Check MSRV
         run: cargo check --all --locked
+
+  # The engine crates are meant to run in a browser preview too. This job keeps
+  # the wasm32 build from regressing. Only the pure crates are checked: the I/O
+  # crate talks to OS audio APIs and is not meant for wasm.
+  wasm:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Check wasm32 build (utils, timeline, core)
+        run: cargo check -p tpt-av-audio-utils -p tpt-av-audio-timeline -p tpt-av-audio-core --target wasm32-unknown-unknown
