@@ -55,6 +55,13 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 - **Issue templates** for bug reports and feature requests.
 - **`docs/WHICH_CRATE.md`**: how tpt-audio compares with rodio, cpal, symphonia, and kira.
 
+- **C ABI** (`tpt-av-audio-ffi`): a `cdylib`/`staticlib` with a cbindgen header,
+  `include/tpt_av_audio.h`. It covers sessions (create, load, save, edit, validate, render), offline
+  convert and inspect, and a pull-model real-time engine: the caller owns the audio thread and calls
+  `tpt_av_engine_render` per block. Errors come back as `TpAvStatus` codes with a thread-local message.
+  Every entry point catches panics. A C smoke test is compiled and run in CI on Linux, macOS, and
+  Windows, and CI fails if the header is stale.
+
 ### Fixed — review pass 2
 - **WAV export past 4 GiB** wrote a corrupt header (the byte counter overflowed a `u32`).
   Writes past the RIFF limit now return an error. RF64 output is not yet implemented.

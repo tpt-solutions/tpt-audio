@@ -317,7 +317,12 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 ### Innovation (candidates)
 - [x] **WASM build** of utils, timeline, and core for browser previews. `cargo check` passes for
   `wasm32-unknown-unknown`, and a `wasm` CI job guards it. Browser preview itself is not built yet.
-- [ ] **Python (pyo3) and C ABI bindings** for podcast tooling and game-engine middleware.
+- [~] **C ABI bindings** (`tpt-av-audio-ffi`). Done: sessions, offline convert and inspect, and the
+  pull-model real-time engine (`tpt_av_engine_render` per block), with a cbindgen header, a Rust test
+  suite, and a C smoke test built with gcc against the DLL. CI checks the header for drift and builds the
+  smoke test on Linux, macOS, and Windows (MSVC), but those CI jobs have not run yet. Not exposed yet:
+  waveform overviews, decode workers, and plugins.
+- [ ] **Python (pyo3) bindings** for podcast tooling.
 - [~] **`tpt-av` CLI**: `inspect`, `convert`, `validate` (session JSON checks), and `render`
   (session JSON to WAV) are done. Still open: loudness (LUFS) in `inspect`. LUFS needs K-weighting
   and gating, and should be checked against the EBU Tech 3341 test vectors before it is trusted.
