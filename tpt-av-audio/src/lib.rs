@@ -9,20 +9,20 @@
 //! ```no_run
 //! use tpt_av_audio::{Engine, Session};
 //!
-//! # fn main() -> Result<(), tpt_av_audio_utils::AudioError> {
-//! let mut engine = Engine::new(Session::new("demo", 48_000), 512, 2)?;
-//! let voice = engine.load_asset("voice.wav")?; // decode + cache + register
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let mut engine = Engine::new(Session::new("demo", 48_000), 512, 2)?;
+//!     let voice = engine.load_asset("voice.wav")?;   // decode + cache + register
 //!
-//! let mut session = engine.session();
-//! let track = session.add_track("vocals");
-//! let clip = tpt_av_audio::Clip::new(session.generate_clip_id(), voice, 0, 48_000);
-//! session.track_mut(track).unwrap().insert_clip(clip);
-//! engine.set_session(session);
+//!     let mut session = engine.session();
+//!     let track = session.add_track("vocals");
+//!     let clip = tpt_av_audio::Clip::new(session.generate_clip_id(), voice, 0, 48_000);
+//!     session.track_mut(track).unwrap().insert_clip(clip);
+//!     engine.set_session(session);
 //!
-//! let mut out = tpt_av_audio::AudioBuffer::new(512, 2);
-//! engine.render(&mut out)?; // 512 frames of mixed audio
-//! # Ok(())
-//! # }
+//!     let mut out = tpt_av_audio::AudioBuffer::new(512, 2);
+//!     engine.render(&mut out)?;                      // 512 mixed frames, RT-safe
+//!     Ok(())
+//! }
 //! ```
 //!
 //! One-call helpers:
