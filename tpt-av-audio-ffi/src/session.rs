@@ -266,7 +266,7 @@ pub unsafe extern "C" fn tpt_av_session_validate(
         check_out(out_warnings, "out_warnings")?;
         // SAFETY: forwarded from this function's contract.
         let session = unsafe { session_ref(session)? };
-        let (errors, warnings) = validate_counts(session);
+        let (errors, warnings) = tpt_av_audio::offline::session_problem_counts(session);
         // SAFETY: both outputs were checked for null.
         unsafe {
             out_errors.write(errors);
@@ -274,29 +274,6 @@ pub unsafe extern "C" fn tpt_av_session_validate(
         }
         Ok(())
     })
-}
-
-/// Counts (errors, warnings) for a session. Synthetic assets (`scheme://`
-/// paths) are not checked on disk, matching the CLI's `validate`.
-fn validate_counts(session: &Session) -> (u32, u32) {
-    let mut errors = 0u32;
-    let mut warnings = 0u32;
-    for track in &session.tracks {
-        for clip in &track.clips {
-            let Some(asset) = session.asset(clip.asset_id) else {
-                errors += 1;
-                continue;
-            };
-            let synthetic = asset.file_path.to_string_lossy().contains("://");
-            if !synthetic && !asset.file_path.exists() {
-                errors += 1;
-            }
-            if clip.source_offset + clip.duration_frames > asset.duration_frames {
-                warnings += 1;
-            }
-        }
-    }
-    (errors, warnings)
 }
 
 /// Renders the session to `output` in the given format (see `TPT_AV_FORMAT_*`).

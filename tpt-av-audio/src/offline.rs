@@ -236,6 +236,30 @@ pub fn render_with_store_to(
     sink.finish()
 }
 
+/// Counts the problems a render of `session` would hit (`errors`) and the
+/// clips that read past the end of their source (`warnings`). Synthetic assets
+/// (`scheme://` paths) are not checked on disk.
+pub fn session_problem_counts(session: &Session) -> (u32, u32) {
+    let mut errors = 0u32;
+    let mut warnings = 0u32;
+    for track in &session.tracks {
+        for clip in &track.clips {
+            let Some(asset) = session.asset(clip.asset_id) else {
+                errors += 1;
+                continue;
+            };
+            let synthetic = asset.file_path.to_string_lossy().contains("://");
+            if !synthetic && !asset.file_path.exists() {
+                errors += 1;
+            }
+            if clip.source_offset + clip.duration_frames > asset.duration_frames {
+                warnings += 1;
+            }
+        }
+    }
+    (errors, warnings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
