@@ -139,8 +139,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `HostedPlugin` as an `AudioNode` for the core graph — lives in the
   umbrella crate, not `tpt-av-audio-core`, to avoid a core→plugin-crate
   dependency. Still open: GUI hosting, and sample-accurate events are
-  verified only by unit tests. A real fixture binary is loaded in CI, but it has no parameters or
-  notes, so event delivery is not exercised against a real plugin.
+  verified only by unit tests. The CLAP fixture now checks parameter changes (sample-accurate, at
+  their frame) and note-on delivery against a real `.clap` binary, in CI.
   Dropping a `ClapPluginNode` must happen on the loading thread. CI: `clap` feature job in `.github/workflows/ci.yml`
   (stable toolchain only — clack-host's MSRV 1.85 exceeds this workspace's
   1.75 floor, so it's excluded from the `msrv` job).
@@ -256,7 +256,7 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   clack-host still handles loading, activation, and events. `clap_fixture` passes against the real
   binary. No clack-host release (latest 0.2.0) fixes this upstream, so the local workaround stays until one does.
 - [x] **CI pins are inconsistent**: all `actions/checkout` pins are now `@v7` (`v7.0.1` is the
-  latest release). Not yet confirmed by a CI run.
+  latest release). Confirmed by CI run 51590631493 (all 20 jobs passed).
 
 ### Format and versioning
 - [x] **Session JSON has a format version**: `Session.format_version` (`SESSION_FORMAT_VERSION = 1`).
@@ -284,11 +284,14 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `tpt-av-audio/tests/` fails if the two copies drift apart.
 - [x] **Golden-audio regression test**: `offline::tests::golden_render_matches_reference_hash`
   hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
-  should not vary across platforms. Not yet confirmed on the Linux or macOS CI runners.
+  should not vary across platforms. `build-and-test` runs `cargo test --all` on Linux, macOS, and
+  Windows, and passed on all three (CI run 51590631493).
 - [ ] **End-to-end PipeWire stream test** in CI (only `pw_cat_args` unit tests exist today).
 - [x] **Real CLAP plugin fixture**: `tpt-av-audio-plugin/tests/fixtures/clap-gain` is a standalone
   gain plugin that follows the CLAP C ABI. `tests/clap_fixture.rs` loads it through the host. The
-  `clap` CI job builds it and sets `TPT_CLAP_GAIN_FIXTURE`. CI has not run this yet.
+  `clap` CI job builds it and sets `TPT_CLAP_GAIN_FIXTURE`. It has one parameter and handles note-on
+  events, so `set_parameter_at` and `note_on` are tested against a real plugin. Passed in CI run
+  51590631493 (before the parameter and note tests were added; not yet re-run in CI).
 
 ### Missing features
 - [x] **RF64 export** for outputs above 4 GiB. `Container::Rf64` writes a `ds64` chunk. The offline
@@ -328,13 +331,13 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 - [~] **C ABI bindings** (`tpt-av-audio-ffi`). Done: sessions, offline convert and inspect, and the
   pull-model real-time engine (`tpt_av_engine_render` per block), with a cbindgen header, a Rust test
   suite, and a C smoke test built with gcc against the DLL. CI checks the header for drift and builds the
-  smoke test on Linux, macOS, and Windows (MSVC), but those CI jobs have not run yet. Not exposed yet:
+  smoke test on Linux, macOS, and Windows (MSVC). Those jobs passed in CI run 51590631493. Not exposed yet:
   waveform overviews, decode workers, and plugins.
 - [~] **Python bindings** (`tpt-av-audio-py`, module `tpt_av_audio`, PyO3 + maturin, abi3-py39). Done:
   `Session`, `Engine` (pull-mode `render()` returning numpy float32, or filling `out=`), `convert`,
   `inspect`, `Format`, and exceptions mapped to `ValueError`, `KeyError`, `OSError`, and `TpAvError`.
   The GIL is released during rendering and decoding. Fifteen pytest tests pass against a locally built
-  wheel. CI builds and tests the wheel on all three OSes, but that job has not run yet. PyPI publishing is
+  wheel. CI builds and tests the wheel on all three OSes, and those jobs passed in CI run 51590631493. PyPI publishing is
   excluded.
 - [~] **`tpt-av` CLI**: `inspect`, `convert`, `validate` (session JSON checks), and `render`
   (session JSON to WAV) are done. Still open: loudness (LUFS) in `inspect`. LUFS needs K-weighting
@@ -352,7 +355,7 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 - [x] Timeline canvas (ruler, tracks, waveforms, playhead, seek, drag, delete, undo and redo keys)
 - [x] Node tests (8) against the Node build of the wasm package
 - [x] Playwright headless-Chromium smoke test (Playwright 1.60.0)
-- [x] CI job `browser-preview` (not yet run on GitHub; passes locally)
+- [x] CI job `browser-preview` (passes on GitHub, CI run 51590631493; also passes locally)
 - [ ] Verify in Firefox and Safari (best effort; only Chromium has been run)
 - [ ] Decode formats other than WAV in the browser (out of scope for now)
 - [ ] Microphone recording and hosting (out of scope)
