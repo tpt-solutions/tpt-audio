@@ -9,6 +9,7 @@ members = [
     "tpt-av-audio-plugin",
     "tpt-av-audio-ffi",
 ]
+exclude = ["tpt-av-audio-py"]
 
 [workspace.package]
 version = "0.1.0"

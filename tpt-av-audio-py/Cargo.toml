@@ -1,0 +1,31 @@
+[package]
+name = "tpt-av-audio-py"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+authors = ["TPT Solutions"]
+repository = "https://github.com/tpt-solutions/tpt-audio"
+rust-version = "1.75"
+description = "Python bindings for the tpt-audio engine (module tpt_av_audio)"
+publish = false
+
+# Built with maturin (see pyproject.toml). It is excluded from the main
+# workspace so `cargo test --all` never links against libpython.
+[workspace]
+
+[lib]
+name = "tpt_av_audio"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tpt-av-audio = { path = "../tpt-av-audio" }
+tpt-av-audio-core = { path = "../tpt-av-audio-core" }
+tpt-av-audio-timeline = { path = "../tpt-av-audio-timeline" }
+tpt-av-audio-utils = { path = "../tpt-av-audio-utils" }
+# abi3: one wheel per platform for Python 3.9 and newer.
+pyo3 = { version = "0.29", features = ["abi3-py39"] }
+numpy = "0.29"
+
+[features]
+# Forward to the facade: decode FLAC and AIFF through tpt-cadence.
+cadence = ["tpt-av-audio/cadence"]

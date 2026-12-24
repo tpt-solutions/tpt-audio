@@ -1,0 +1,19 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "tpt-av-audio"
+description = "Python bindings for the tpt-audio engine: sessions, offline render and convert, and a pull-model real-time engine"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+dependencies = ["numpy>=1.22"]
+classifiers = [
+    "Programming Language :: Rust",
+    "Topic :: Multimedia :: Sound/Audio",
+    "Programming Language :: Python :: 3",
+]
+
+[tool.maturin]
+module-name = "tpt_av_audio"
+features = ["pyo3/extension-module"]
