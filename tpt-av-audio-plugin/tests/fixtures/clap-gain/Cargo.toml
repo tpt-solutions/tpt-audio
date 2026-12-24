@@ -1,0 +1,16 @@
+[package]
+name = "tpt-clap-gain"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "Test-only CLAP plugin: multiplies audio by a fixed 0.5 gain. Not part of the workspace."
+
+# Standalone on purpose: this is a test fixture, not a workspace member, and it
+# has no dependencies. Build it with --manifest-path (see tests/clap_fixture.rs).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
