@@ -1,0 +1,21 @@
+[package]
+name = "tpt-av-audio-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Browser preview for tpt-audio: the engine compiled to wasm, for an AudioWorklet and a timeline UI"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tpt-av-audio-core = { workspace = true }
+tpt-av-audio-timeline = { workspace = true }
+tpt-av-audio-utils = { workspace = true }
+serde_json = { workspace = true }
+# Pinned to the wasm-bindgen CLI version the browser build uses. Keep the two in step.
+wasm-bindgen = "=0.2.130"

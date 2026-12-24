@@ -1,0 +1,6 @@
+# Browser preview: generated wasm bindings and tool output.
+web/node_modules/
+web/pkg/
+web/pkg-node/
+web/test-results/
+web/playwright-report/

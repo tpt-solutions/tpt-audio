@@ -8,6 +8,7 @@ members = [
     "tpt-av-audio-io",
     "tpt-av-audio-plugin",
     "tpt-av-audio-ffi",
+    "tpt-av-audio-web",
 ]
 exclude = ["tpt-av-audio-py"]
 
