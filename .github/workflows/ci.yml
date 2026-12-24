@@ -217,12 +217,17 @@ jobs:
       # workspace.package.rust-version — the supported floor.
       - uses: dtolnay/rust-toolchain@1.75
 
+      # tpt-av-audio-ffi is excluded: it always enables the tpt-av-audio-plugin
+      # clap feature (its C header lists the CLAP functions in every build), which
+      # pulls in clack-extensions. That crate needs Cargo 1.85+ (edition 2024).
+      # The clap build in the job above covers the ffi crate on stable.
+      #
       # tpt-av-audio-web is excluded: it pins wasm-bindgen =0.2.130 exactly
       # (to match the wasm-bindgen-cli build), and that release needs rustc
       # 1.81+, so the fallback resolver cannot find a 1.75-compatible version.
       # The browser-preview job still builds it on stable.
       - name: Check MSRV
-        run: cargo check --all --locked --exclude tpt-av-audio-web
+        run: cargo check --all --locked --exclude tpt-av-audio-ffi --exclude tpt-av-audio-web
 
   # The engine crates are meant to run in a browser preview too. This job keeps
   # the wasm32 build from regressing. Only the pure crates are checked: the I/O

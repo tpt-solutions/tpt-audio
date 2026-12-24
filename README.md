@@ -41,7 +41,7 @@ bundles as `AudioNode`s in the graph. VST3 is not supported — the Steinberg
 VST3 SDK is GPLv3-or-proprietary dual-licensed, which conflicts with this
 workspace's MIT/Apache-2.0-only dependency policy.
 
-The `clap` feature needs Rust 1.85 or newer (`clack-host`'s minimum). The rest
+The `clap` feature and `tpt-av-audio-ffi` need Rust 1.85 or newer (`clack-host`'s minimum). The rest
 of the workspace builds on Rust 1.75.
 
 Core tenets:

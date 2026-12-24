@@ -217,7 +217,8 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   `master` branch.
 - Workspace: `[workspace.package]` (version 0.1.0, edition 2021, license
   `MIT OR Apache-2.0`, rust-version 1.75) and shared `[workspace.dependencies]`.
-  The `clap` feature needs Rust 1.85, so the MSRV CI job leaves it out.
+  The `clap` feature needs Rust 1.85, so the MSRV CI job leaves it out. `tpt-av-audio-ffi`
+  always enables `clap`, so the MSRV job leaves it out too.
 
 ### Changed
 - Licensing stays **dual MIT / Apache-2.0** across the pivot (overriding

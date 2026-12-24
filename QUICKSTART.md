@@ -7,7 +7,7 @@ app now lives in its own repository,
 ## Requirements
 
 - Rust 1.75+ (edition 2021) for the default build
-- Rust 1.85+ if you enable the `clap` feature (its `clack-host` dependency
+- Rust 1.85+ for `tpt-av-audio-ffi` and for the `clap` feature (its `clack-host` dependency
   needs a newer compiler)
 - Windows: no extra setup (WASAPI backend)
 - Linux: PipeWire running, with `pw-dump` for device enumeration and `pw-cat`
