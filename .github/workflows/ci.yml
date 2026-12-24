@@ -282,10 +282,16 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
+          # A staticlib does not carry its #[link] framework directives into the
+          # final C link, so macOS needs the CoreAudio frameworks named here.
+          FRAMEWORKS=""
+          if [ "$(uname -s)" = "Darwin" ]; then
+            FRAMEWORKS="-framework AudioToolbox -framework CoreAudio -framework CoreFoundation"
+          fi
           cc -std=c99 -Wall -Wextra -Werror -pedantic \
             -I tpt-av-audio-ffi/include tpt-av-audio-ffi/tests/c/smoke.c \
             -o "$RUNNER_TEMP/smoke" target/release/libtpt_av_audio_ffi.a \
-            -lpthread -ldl -lm
+            $FRAMEWORKS -lpthread -ldl -lm
           "$RUNNER_TEMP/smoke" "$RUNNER_TEMP"
 
       - name: Set up MSVC (Windows)
