@@ -22,6 +22,7 @@
 
 use std::io::{Read, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
@@ -191,7 +192,13 @@ fn pw_cat_available() -> bool {
 pub struct PwCatWriter {
     child: Child,
     stdin: Option<ChildStdin>,
+    /// Recent stderr from `pw-cat`, drained by a background thread. Without
+    /// it an early exit only shows up as a bare "Broken pipe".
+    stderr_tail: Arc<Mutex<String>>,
 }
+
+/// Upper bound on the stderr text kept for error reports.
+const STDERR_TAIL_BYTES: usize = 4096;
 
 impl PwCatWriter {
     /// Spawns `pw-cat --playback` targeting `target` (a PipeWire node id),
@@ -213,7 +220,7 @@ impl PwCatWriter {
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| AudioError::Backend(format!("pw-cat spawn failed: {e}")))?;
 
@@ -221,10 +228,70 @@ impl PwCatWriter {
             .stdin
             .take()
             .ok_or_else(|| AudioError::Backend("pw-cat stdin unavailable".into()))?;
+
+        let stderr_tail = Arc::new(Mutex::new(String::new()));
+        if let Some(mut stderr) = child.stderr.take() {
+            let tail = Arc::clone(&stderr_tail);
+            std::thread::spawn(move || {
+                let mut chunk = [0u8; 512];
+                loop {
+                    match stderr.read(&mut chunk) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => {
+                            if let Ok(mut text) = tail.lock() {
+                                text.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                                if text.len() > STDERR_TAIL_BYTES {
+                                    let mut cut = text.len() - STDERR_TAIL_BYTES;
+                                    while !text.is_char_boundary(cut) {
+                                        cut += 1;
+                                    }
+                                    text.drain(..cut);
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
         Ok(Self {
             child,
             stdin: Some(stdin),
+            stderr_tail,
         })
+    }
+
+    /// Builds the error for a failed write or flush. If `pw-cat` has exited,
+    /// reports its exit status and the stderr it logged before dying.
+    fn failure(&mut self, op: &str, err: std::io::Error) -> AudioError {
+        // Give the child a moment to finish exiting so its status is known.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(200);
+        let mut status = None;
+        while std::time::Instant::now() < deadline {
+            match self.child.try_wait() {
+                Ok(Some(s)) => {
+                    status = Some(s);
+                    break;
+                }
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                Err(_) => break,
+            }
+        }
+        let mut message = format!("pw-cat {op} failed: {err}");
+        if let Some(status) = status {
+            let tail = self
+                .stderr_tail
+                .lock()
+                .map(|t| t.trim().to_string())
+                .unwrap_or_default();
+            message.push_str(&format!(" (pw-cat exited with {status}"));
+            if tail.is_empty() {
+                message.push(')');
+            } else {
+                message.push_str(&format!("; stderr: {tail})"));
+            }
+        }
+        AudioError::Backend(message)
     }
 }
 
@@ -236,13 +303,11 @@ impl DeviceWriter for PwCatWriter {
         let Some(stdin) = self.stdin.as_mut() else {
             return Err(AudioError::Backend("pw-cat stdin closed".into()));
         };
-        stdin
-            .write_all(&bytes)
-            .map_err(|e| AudioError::Backend(format!("pw-cat write failed: {e}")))?;
-        stdin
-            .flush()
-            .map_err(|e| AudioError::Backend(format!("pw-cat flush failed: {e}")))?;
-        Ok(())
+        let result = stdin.write_all(&bytes).and_then(|()| stdin.flush());
+        match result {
+            Ok(()) => Ok(()),
+            Err(e) => Err(self.failure("write", e)),
+        }
     }
 }
 
