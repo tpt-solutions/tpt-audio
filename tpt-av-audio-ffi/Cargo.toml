@@ -21,6 +21,8 @@ tpt-av-audio = { workspace = true }
 tpt-av-audio-core = { workspace = true }
 tpt-av-audio-timeline = { workspace = true }
 tpt-av-audio-utils = { workspace = true }
+# CLAP hosting is always compiled in, so the C header is the same in every build.
+tpt-av-audio-plugin = { workspace = true, features = ["clap"] }
 
 [features]
 # Forward to the facade: decode FLAC and AIFF through tpt-cadence.

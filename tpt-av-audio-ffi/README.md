@@ -14,6 +14,20 @@ cbindgen generates from the Rust source.
   calls `tpt_av_engine_render` for one block and receives interleaved `f32`
   samples. The render path does not allocate, lock, or touch the disk. Clip
   edits, undo and redo, and asset loading run on your control thread.
+- **Background decoding:** `tpt_av_engine_spawn_decode_workers` starts decode
+  threads. `tpt_av_engine_queue_asset` then decodes a file off the control
+  thread, and `tpt_av_engine_poll_completed` reports finished assets without
+  losing any.
+- **Waveform overviews:** min/max peak buckets for drawing a waveform at any
+  zoom. Build one from a file with `tpt_av_overview_from_file`, or from an
+  engine asset with `tpt_av_engine_overview`. Read it with
+  `tpt_av_overview_min_max` (one bucket) or `tpt_av_overview_min_max_window`
+  (a frame range, for zoom-to-selection).
+- **CLAP plugins:** `tpt_av_plugin_scan` lists bundles in the standard
+  locations. `tpt_av_plugin_load` loads one. Then set parameters and send note
+  events, and call `tpt_av_plugin_process` to run a block through it in place.
+  Plugins are standalone handles and are not inserted into an engine's
+  timeline. Loading a bundle runs its code, so load only plugins you trust.
 
 Formats are the `TPT_AV_FORMAT_*` constants: PCM16, PCM24, FLOAT32, FLAC16,
 and FLAC24. FLAC *inspect* needs the `cadence` feature, because the built-in
@@ -85,4 +99,8 @@ Windows (MSVC), and runs it.
   files take time.
 - `tpt_av_engine_create` decodes every asset in the session before returning.
 - The render block size is fixed at creation. `frames` must match it.
-- Not yet exposed: waveform overviews, decode workers, and CLAP plugins.
+- Plugins are not part of the engine's timeline. The engine renders clips, so
+  a plugin chain has to be run by the caller, block by block.
+- `tpt_av_plugin_process` takes blocks of up to `max_block_frames`, fixed at load.
+- Plugin loading is `Other` on failure. The message names the bundle and the
+  reason, so read `tpt_av_last_error_message` for detail.

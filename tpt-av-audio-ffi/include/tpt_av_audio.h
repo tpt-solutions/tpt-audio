@@ -55,6 +55,18 @@ typedef enum TpAvStatus {
 // `tpt_av_engine_free`.
 typedef struct TpAvEngine TpAvEngine;
 
+// A waveform overview. Create with `tpt_av_overview_from_file` or
+// `tpt_av_engine_overview`, and release with `tpt_av_overview_free`.
+typedef struct TpAvOverview TpAvOverview;
+
+// A loaded, activated plugin. Create with `tpt_av_plugin_load`, and release
+// with `tpt_av_plugin_free`.
+typedef struct TpAvPlugin TpAvPlugin;
+
+// A list of plugin bundle paths found by `tpt_av_plugin_scan`. Release with
+// `tpt_av_plugin_list_free`.
+typedef struct TpAvPluginList TpAvPluginList;
+
 // An editable timeline document. Create with `tpt_av_session_new` or
 // `tpt_av_session_load`, and release with `tpt_av_session_free`.
 typedef struct TpAvSession TpAvSession;
@@ -68,6 +80,35 @@ typedef struct TpAvAudioInfo {
   // Length in frames (samples per channel).
   uint64_t frames;
 } TpAvAudioInfo;
+
+// What `tpt_av_overview_info` reports about an overview.
+typedef struct TpAvOverviewInfo {
+  // Buckets per second of audio, as requested when the overview was built.
+  uint32_t buckets_per_second;
+  // Sample rate of the source audio, in Hz.
+  uint32_t sample_rate;
+  // Channel count of the source audio.
+  uint16_t channels;
+  // Number of buckets. Valid bucket indices are `0..bucket_count`.
+  uint64_t bucket_count;
+  // Duration of the source audio, in seconds.
+  double duration_seconds;
+} TpAvOverviewInfo;
+
+// Describes one plugin parameter. `name` points into the plugin handle and is
+// valid until that handle is freed.
+typedef struct TpAvParameterInfo {
+  // Id to pass to `tpt_av_plugin_set_parameter`.
+  uint32_t id;
+  // The plugin's default value.
+  float default_value;
+  // Smallest accepted value.
+  float min;
+  // Largest accepted value.
+  float max;
+  // Display name, NUL-terminated.
+  const char *name;
+} TpAvParameterInfo;
 
 #ifdef __cplusplus
 extern "C" {
@@ -204,6 +245,62 @@ enum TpAvStatus tpt_av_engine_can_redo(struct TpAvEngine *engine, bool *out);
 // `engine` must be a live handle, and `path` a NUL-terminated UTF-8 string.
 enum TpAvStatus tpt_av_engine_save_session(struct TpAvEngine *engine, const char *path);
 
+// Starts `workers` background decode threads for `tpt_av_engine_queue_asset`.
+// Call once, on the control thread. `workers` must be at least 1.
+//
+// # Safety
+//
+// `engine` must be a live handle used by the control thread.
+enum TpAvStatus tpt_av_engine_spawn_decode_workers(struct TpAvEngine *engine, uint32_t workers);
+
+// Registers an audio file as an asset and decodes it in the background. The
+// clip renders silence until the decode finishes. Watch for it with
+// `tpt_av_engine_poll_completed`. Needs `tpt_av_engine_spawn_decode_workers` first.
+//
+// # Safety
+//
+// `engine` must be a live handle used by the control thread, `path` a
+// NUL-terminated UTF-8 string, and `out_asset` writable.
+enum TpAvStatus tpt_av_engine_queue_asset(struct TpAvEngine *engine,
+                                          const char *path,
+                                          uint64_t *out_asset);
+
+// Writes up to `capacity` asset ids whose background decode has finished to
+// `out_ids`, and the number written to `out_count`. Ids that do not fit stay
+// queued for the next call, so none are lost. Call with `capacity` 0 to check
+// whether anything is pending, or loop until `out_count` is less than
+// `capacity`.
+//
+// # Safety
+//
+// `engine` must be a live handle used by the control thread. `out_ids` must
+// be writable for `capacity` values (it may be null when `capacity` is 0), and
+// `out_count` writable.
+enum TpAvStatus tpt_av_engine_poll_completed(struct TpAvEngine *engine,
+                                             uint64_t *out_ids,
+                                             uintptr_t capacity,
+                                             uintptr_t *out_count);
+
+// Stops the decode workers, waiting for queued decodes to finish. Decoded
+// assets stay readable. Completion events not yet polled are discarded.
+//
+// # Safety
+//
+// `engine` must be a live handle used by the control thread.
+enum TpAvStatus tpt_av_engine_finish_decode_workers(struct TpAvEngine *engine);
+
+// Builds (or reuses) a waveform overview of an asset in the engine, at
+// `buckets_per_second`. Writes the handle to `out`. Release it with
+// `tpt_av_overview_free`. The asset must already be decoded.
+//
+// # Safety
+//
+// `engine` must be a live handle used by the control thread, and `out` writable.
+enum TpAvStatus tpt_av_engine_overview(struct TpAvEngine *engine,
+                                       uint64_t asset,
+                                       uint32_t buckets_per_second,
+                                       struct TpAvOverview **out);
+
 // Decodes `input` and writes it to `output` in the given format.
 //
 // # Safety
@@ -217,6 +314,204 @@ enum TpAvStatus tpt_av_convert(const char *input, const char *output, uint32_t f
 //
 // `path` must be a NUL-terminated UTF-8 path, and `out` writable.
 enum TpAvStatus tpt_av_inspect(const char *path, struct TpAvAudioInfo *out);
+
+// Decodes `path` and builds an overview of it at `buckets_per_second`.
+// Writes the new handle to `out`. Decoding happens now, so call this off the
+// audio thread.
+//
+// # Safety
+//
+// `path` must be a NUL-terminated UTF-8 path, and `out` writable.
+enum TpAvStatus tpt_av_overview_from_file(const char *path,
+                                          uint32_t buckets_per_second,
+                                          struct TpAvOverview **out);
+
+// Writes the overview's rate, channels, bucket count, and duration to `out`.
+//
+// # Safety
+//
+// `overview` must be a live handle, and `out` writable.
+enum TpAvStatus tpt_av_overview_info(const struct TpAvOverview *overview,
+                                     struct TpAvOverviewInfo *out);
+
+// Writes the min and max of one bucket. `bucket` must be less than the
+// overview's `bucket_count`; anything else is `InvalidArgument`.
+//
+// # Safety
+//
+// `overview` must be a live handle, and both outputs writable.
+enum TpAvStatus tpt_av_overview_min_max(const struct TpAvOverview *overview,
+                                        uint64_t bucket,
+                                        float *out_min,
+                                        float *out_max);
+
+// Writes the min and max over source frames `[start_frame, end_frame)`. This
+// is the zoom-to-selection query: pass the visible window and draw one line
+// per result. The window is clamped to the overview's range. `end_frame`
+// must not be less than `start_frame`.
+//
+// # Safety
+//
+// `overview` must be a live handle, and both outputs writable.
+enum TpAvStatus tpt_av_overview_min_max_window(const struct TpAvOverview *overview,
+                                               uint64_t start_frame,
+                                               uint64_t end_frame,
+                                               float *out_min,
+                                               float *out_max);
+
+// Frees an overview handle. Null is a no-op.
+//
+// # Safety
+//
+// `overview` must be null or a handle that has not been freed.
+void tpt_av_overview_free(struct TpAvOverview *overview);
+
+// Searches the standard CLAP locations (and `CLAP_PATH`) for `.clap` bundles.
+// Writes a list handle to `out`. The list lists candidates only; nothing is
+// loaded. Release it with `tpt_av_plugin_list_free`.
+//
+// # Safety
+//
+// `out` must be writable.
+enum TpAvStatus tpt_av_plugin_scan(struct TpAvPluginList **out);
+
+// Writes the number of bundles in the list.
+//
+// # Safety
+//
+// `list` must be a live list handle, and `out_len` writable.
+enum TpAvStatus tpt_av_plugin_list_len(const struct TpAvPluginList *list, uintptr_t *out_len);
+
+// Writes the path of bundle `index` to `out`. The string is valid until the
+// list is freed. `index` must be less than the list length.
+//
+// # Safety
+//
+// `list` must be a live list handle, and `out` writable.
+enum TpAvStatus tpt_av_plugin_list_path(const struct TpAvPluginList *list,
+                                        uintptr_t index,
+                                        const char **out);
+
+// Frees a list handle. Null is a no-op. Strings from it become invalid.
+//
+// # Safety
+//
+// `list` must be null or a handle that has not been freed.
+void tpt_av_plugin_list_free(struct TpAvPluginList *list);
+
+// Loads the first plugin in the `.clap` bundle at `path` and activates it.
+// `channels` is the channel count it processes. `max_block_frames` is the
+// largest block that `tpt_av_plugin_process` accepts. Writes the handle to `out`.
+//
+// # Safety
+//
+// `path` must be a NUL-terminated UTF-8 path, and `out` writable.
+enum TpAvStatus tpt_av_plugin_load(const char *path,
+                                   double sample_rate,
+                                   uint16_t channels,
+                                   uint32_t max_block_frames,
+                                   struct TpAvPlugin **out);
+
+// Frees a plugin handle and unloads the plugin. Null is a no-op.
+//
+// # Safety
+//
+// `plugin` must be null or a handle that has not been freed, and no other
+// thread may be inside a call on it.
+void tpt_av_plugin_free(struct TpAvPlugin *plugin);
+
+// Writes the plugin's name to `out`. The string is valid until the plugin is freed.
+//
+// # Safety
+//
+// `plugin` must be a live handle, and `out` writable.
+enum TpAvStatus tpt_av_plugin_name(struct TpAvPlugin *plugin, const char **out);
+
+// Writes how many parameters the plugin exposes.
+//
+// # Safety
+//
+// `plugin` must be a live handle, and `out` writable.
+enum TpAvStatus tpt_av_plugin_parameter_count(struct TpAvPlugin *plugin, uintptr_t *out);
+
+// Writes the description of parameter `index`. `index` must be less than the
+// parameter count.
+//
+// # Safety
+//
+// `plugin` must be a live handle, and `out` writable.
+enum TpAvStatus tpt_av_plugin_parameter_info(struct TpAvPlugin *plugin,
+                                             uintptr_t index,
+                                             struct TpAvParameterInfo *out);
+
+// Sets parameter `id` to `value`, clamped to the parameter's range. An
+// unknown id is `NotFound`. Takes effect at the start of the next block.
+//
+// # Safety
+//
+// `plugin` must be a live handle, not in use by a process call.
+enum TpAvStatus tpt_av_plugin_set_parameter(struct TpAvPlugin *plugin, uint32_t id, float value);
+
+// Like `tpt_av_plugin_set_parameter`, but the change takes effect `frame_offset`
+// frames into the next block, for sample-accurate automation. `frame_offset`
+// must be less than the plugin's `max_block_frames`.
+//
+// # Safety
+//
+// `plugin` must be a live handle, not in use by a process call.
+enum TpAvStatus tpt_av_plugin_set_parameter_at(struct TpAvPlugin *plugin,
+                                               uint32_t id,
+                                               float value,
+                                               uint32_t frame_offset);
+
+// Sends a note-on. Effect plugins ignore note events. `velocity` is
+// normalised to `0.0..=1.0`, and values outside that range are clamped.
+//
+// # Safety
+//
+// `plugin` must be a live handle, not in use by a process call.
+enum TpAvStatus tpt_av_plugin_note_on(struct TpAvPlugin *plugin,
+                                      uint8_t channel,
+                                      uint8_t key,
+                                      float velocity);
+
+// Sends a note-off. Effect plugins ignore note events. `velocity` is handled
+// as in `tpt_av_plugin_note_on`.
+//
+// # Safety
+//
+// `plugin` must be a live handle, not in use by a process call.
+enum TpAvStatus tpt_av_plugin_note_off(struct TpAvPlugin *plugin,
+                                       uint8_t channel,
+                                       uint8_t key,
+                                       float velocity);
+
+// Tells the plugin where the playhead is, in frames, so its automation
+// matches the timeline. Call once per block before `tpt_av_plugin_process`.
+//
+// # Safety
+//
+// `plugin` must be a live handle, not in use by a process call.
+enum TpAvStatus tpt_av_plugin_set_playhead(struct TpAvPlugin *plugin, uint64_t frame);
+
+// Processes one block in place. `samples` holds `frames * channels`
+// interleaved `f32` values, read as input and overwritten with output.
+// `frames` may be 0 (a no-op) and must not exceed `max_block_frames`.
+//
+// Allocation-free after load, so it can run on the audio thread.
+//
+// # Safety
+//
+// `plugin` must be a live handle used by one thread at a time, and `samples`
+// must be readable and writable for `frames * channels` values.
+enum TpAvStatus tpt_av_plugin_process(struct TpAvPlugin *plugin, float *samples, uint32_t frames);
+
+// Writes how many events were dropped because the plugin's event queue was full.
+//
+// # Safety
+//
+// `plugin` must be a live handle, and `out` writable.
+enum TpAvStatus tpt_av_plugin_dropped_events(struct TpAvPlugin *plugin, uintptr_t *out);
 
 // Creates an empty session.
 //

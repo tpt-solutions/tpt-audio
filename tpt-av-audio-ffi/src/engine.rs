@@ -7,6 +7,7 @@
 //! them outside the audio callback, and never concurrently with `render` on
 //! the same engine.
 
+use std::collections::VecDeque;
 use std::ffi::c_char;
 use std::path::Path;
 
@@ -18,6 +19,7 @@ use tpt_av_audio::timeline::{
 use tpt_av_audio::utils::AudioBuffer;
 use tpt_av_audio::Engine;
 
+use crate::overview::{check_buckets_per_second, overview_handle, TpAvOverview};
 use crate::session::{session_ref, TpAvSession};
 use crate::status::{
     check_out, fail, free_handle, guard, into_handle, invalid, null_arg, str_arg, Failure, Outcome,
@@ -34,6 +36,8 @@ struct EngineState {
     scratch: AudioBuffer,
     buffer_frames: usize,
     channels: u16,
+    /// Asset ids whose background decode finished but were not yet handed to C.
+    completed: VecDeque<u64>,
 }
 
 /// Borrows an engine handle mutably.
@@ -93,6 +97,7 @@ pub unsafe extern "C" fn tpt_av_engine_create(
             scratch: AudioBuffer::new(engine_frames, channels),
             buffer_frames: engine_frames,
             channels,
+            completed: VecDeque::new(),
         };
         // SAFETY: `out` was checked for null.
         unsafe { out.write(into_handle(state).cast::<TpAvEngine>()) };
@@ -420,6 +425,140 @@ pub unsafe extern "C" fn tpt_av_engine_save_session(
         let state = unsafe { engine_mut(engine)? };
         let path = unsafe { str_arg(path, "path")? };
         state.engine.session().save(Path::new(path))?;
+        Ok(())
+    })
+}
+
+/// Starts `workers` background decode threads for `tpt_av_engine_queue_asset`.
+/// Call once, on the control thread. `workers` must be at least 1.
+///
+/// # Safety
+///
+/// `engine` must be a live handle used by the control thread.
+#[no_mangle]
+pub unsafe extern "C" fn tpt_av_engine_spawn_decode_workers(
+    engine: *mut TpAvEngine,
+    workers: u32,
+) -> TpAvStatus {
+    guard(|| {
+        // SAFETY: forwarded from this function's contract.
+        let state = unsafe { engine_mut(engine)? };
+        if workers == 0 {
+            return Err(invalid("workers must be greater than 0"));
+        }
+        state.engine.spawn_decode_workers(workers as usize)?;
+        Ok(())
+    })
+}
+
+/// Registers an audio file as an asset and decodes it in the background. The
+/// clip renders silence until the decode finishes. Watch for it with
+/// `tpt_av_engine_poll_completed`. Needs `tpt_av_engine_spawn_decode_workers` first.
+///
+/// # Safety
+///
+/// `engine` must be a live handle used by the control thread, `path` a
+/// NUL-terminated UTF-8 string, and `out_asset` writable.
+#[no_mangle]
+pub unsafe extern "C" fn tpt_av_engine_queue_asset(
+    engine: *mut TpAvEngine,
+    path: *const c_char,
+    out_asset: *mut u64,
+) -> TpAvStatus {
+    guard(|| {
+        check_out(out_asset, "out_asset")?;
+        // SAFETY: forwarded from this function's contract.
+        let state = unsafe { engine_mut(engine)? };
+        let path = unsafe { str_arg(path, "path")? };
+        let id = state.engine.queue_asset(Path::new(path))?;
+        // SAFETY: `out_asset` was checked for null.
+        unsafe { out_asset.write(id.0) };
+        Ok(())
+    })
+}
+
+/// Writes up to `capacity` asset ids whose background decode has finished to
+/// `out_ids`, and the number written to `out_count`. Ids that do not fit stay
+/// queued for the next call, so none are lost. Call with `capacity` 0 to check
+/// whether anything is pending, or loop until `out_count` is less than
+/// `capacity`.
+///
+/// # Safety
+///
+/// `engine` must be a live handle used by the control thread. `out_ids` must
+/// be writable for `capacity` values (it may be null when `capacity` is 0), and
+/// `out_count` writable.
+#[no_mangle]
+pub unsafe extern "C" fn tpt_av_engine_poll_completed(
+    engine: *mut TpAvEngine,
+    out_ids: *mut u64,
+    capacity: usize,
+    out_count: *mut usize,
+) -> TpAvStatus {
+    guard(|| {
+        check_out(out_count, "out_count")?;
+        // SAFETY: forwarded from this function's contract.
+        let state = unsafe { engine_mut(engine)? };
+        state
+            .completed
+            .extend(state.engine.completed_assets().into_iter().map(|id| id.0));
+        let n = capacity.min(state.completed.len());
+        if n > 0 {
+            if out_ids.is_null() {
+                return Err(null_arg("out_ids"));
+            }
+            // SAFETY: the caller guarantees `out_ids` holds `capacity` values, and `n <= capacity`.
+            let out = unsafe { std::slice::from_raw_parts_mut(out_ids, n) };
+            for (slot, id) in out.iter_mut().zip(state.completed.drain(..n)) {
+                *slot = id;
+            }
+        }
+        // SAFETY: `out_count` was checked for null.
+        unsafe { out_count.write(n) };
+        Ok(())
+    })
+}
+
+/// Stops the decode workers, waiting for queued decodes to finish. Decoded
+/// assets stay readable. Completion events not yet polled are discarded.
+///
+/// # Safety
+///
+/// `engine` must be a live handle used by the control thread.
+#[no_mangle]
+pub unsafe extern "C" fn tpt_av_engine_finish_decode_workers(
+    engine: *mut TpAvEngine,
+) -> TpAvStatus {
+    guard(|| {
+        // SAFETY: forwarded from this function's contract.
+        let state = unsafe { engine_mut(engine)? };
+        state.engine.finish_decode_workers();
+        Ok(())
+    })
+}
+
+/// Builds (or reuses) a waveform overview of an asset in the engine, at
+/// `buckets_per_second`. Writes the handle to `out`. Release it with
+/// `tpt_av_overview_free`. The asset must already be decoded.
+///
+/// # Safety
+///
+/// `engine` must be a live handle used by the control thread, and `out` writable.
+#[no_mangle]
+pub unsafe extern "C" fn tpt_av_engine_overview(
+    engine: *mut TpAvEngine,
+    asset: u64,
+    buckets_per_second: u32,
+    out: *mut *mut TpAvOverview,
+) -> TpAvStatus {
+    guard(|| {
+        check_out(out, "out")?;
+        // SAFETY: forwarded from this function's contract.
+        let state = unsafe { engine_mut(engine)? };
+        let bps = check_buckets_per_second(buckets_per_second)?;
+        let overview = state.engine.overview(AssetId(asset), bps)?;
+        // SAFETY: `out` was checked for null.
+        unsafe { out.write(overview_handle(overview)) };
         Ok(())
     })
 }

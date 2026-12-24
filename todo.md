@@ -331,11 +331,13 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 ### Innovation (candidates)
 - [x] **WASM build** of utils, timeline, and core for browser previews. `cargo check` passes for
   `wasm32-unknown-unknown`, and a `wasm` CI job guards it. Browser preview itself is not built yet.
-- [~] **C ABI bindings** (`tpt-av-audio-ffi`). Done: sessions, offline convert and inspect, and the
-  pull-model real-time engine (`tpt_av_engine_render` per block), with a cbindgen header, a Rust test
-  suite, and a C smoke test built with gcc against the DLL. CI checks the header for drift and builds the
-  smoke test on Linux, macOS, and Windows (MSVC). Those jobs passed in CI run 51590631493. Not exposed yet:
-  waveform overviews, decode workers, and plugins.
+- [x] **C ABI bindings** (`tpt-av-audio-ffi`). Covers sessions, offline convert and inspect, the
+  pull-model real-time engine, waveform overviews, background decode workers, and CLAP plugins
+  (discovery, load, parameters, note events, in-place processing). Header is cbindgen-generated and
+  additive. Rust tests cover all of it (the plugin tests run against the clap-gain fixture when
+  `TPT_CLAP_GAIN_FIXTURE` is set). The C smoke test compiles with `-Werror -pedantic` and passes with
+  and without a CLAP bundle. Last CI-verified run: 51590631493, before these additions. The CI
+  `c-abi` job does not pass a bundle yet, so the C plugin section is not in CI.
 - [~] **Python bindings** (`tpt-av-audio-py`, module `tpt_av_audio`, PyO3 + maturin, abi3-py39). Done:
   `Session`, `Engine` (pull-mode `render()` returning numpy float32, or filling `out=`), `convert`,
   `inspect`, `Format`, and exceptions mapped to `ValueError`, `KeyError`, `OSError`, and `TpAvError`.

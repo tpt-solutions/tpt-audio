@@ -23,6 +23,17 @@ packaging, signing/website docs, `spec.txt`) has been split out into its own
 repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 (formerly archived here under `legacy/`).
 
+### Added — C ABI surface (2026-12-25)
+- **`tpt-av-audio-ffi`** now exposes the rest of the engine's surface:
+  - **Waveform overviews** (`tpt_av_overview_*`, `tpt_av_engine_overview`): min/max
+    peak buckets from a file or an engine asset, with per-bucket and frame-window reads.
+  - **Background decoding** (`tpt_av_engine_spawn_decode_workers`,
+    `tpt_av_engine_queue_asset`, `tpt_av_engine_poll_completed`): completions queue
+    until polled, so none are lost.
+  - **CLAP plugins** (`tpt_av_plugin_*`): discovery, loading, parameters (including
+    sample-accurate changes), note events, and in-place block processing.
+- The header only gained declarations. Existing signatures are unchanged.
+
 ### Added — browser preview (2026-12-24)
 - **`tpt-av-audio-web`**: the engine compiled to WebAssembly, with a small browser
   preview. The audio runs in an AudioWorklet and commands are sent to it as messages.

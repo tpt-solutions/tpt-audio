@@ -130,17 +130,95 @@ static int run(const char *dir) {
     EXPECT(bad == TpAvStatus_InvalidArgument);
     EXPECT(tpt_av_last_error_message() != NULL);
 
+    /* Waveform overview of the tone: 4800 frames at 100 buckets/s is 10 buckets. */
+    TpAvOverview *overview = NULL;
+    CHECK(tpt_av_overview_from_file(tone, 100, &overview));
+    TpAvOverviewInfo oinfo;
+    CHECK(tpt_av_overview_info(overview, &oinfo));
+    EXPECT(oinfo.bucket_count == 10 && oinfo.channels == 2);
+    EXPECT(oinfo.sample_rate == 48000 && oinfo.buckets_per_second == 100);
+    float omin = 0.0f, omax = 0.0f;
+    CHECK(tpt_av_overview_min_max(overview, 0, &omin, &omax));
+    EXPECT(omax > 0.3f && omax < 0.4f && omin > 0.3f);
+    /* Bucket 10 is past the end of a 10-bucket overview. */
+    EXPECT(tpt_av_overview_min_max(overview, 10, &omin, &omax) == TpAvStatus_InvalidArgument);
+    CHECK(tpt_av_overview_min_max_window(overview, 0, 4800, &omin, &omax));
+    EXPECT(omax > 0.3f);
+    tpt_av_overview_free(overview);
+
+    /* Background decode: queue the tone, poll until it completes, then read it back. */
+    TpAvEngine *decoder = NULL;
+    CHECK(tpt_av_engine_create(session, 256, 2, &decoder));
+    uint64_t queued = 0;
+    EXPECT(tpt_av_engine_queue_asset(decoder, tone, &queued) == TpAvStatus_InvalidConfig);
+    CHECK(tpt_av_engine_spawn_decode_workers(decoder, 1));
+    CHECK(tpt_av_engine_queue_asset(decoder, tone, &queued));
+    uint64_t done = 0;
+    size_t written = 0;
+    /* Bounded busy-wait: C99 has no portable sleep, and a 4800-frame decode is quick. */
+    for (long spins = 0; spins < 50000000L && written == 0; spins++) {
+        CHECK(tpt_av_engine_poll_completed(decoder, &done, 1, &written));
+    }
+    EXPECT(written == 1 && done == queued);
+    TpAvOverview *decoded = NULL;
+    CHECK(tpt_av_engine_overview(decoder, done, 100, &decoded));
+    CHECK(tpt_av_overview_info(decoded, &oinfo));
+    EXPECT(oinfo.bucket_count == 10);
+    tpt_av_overview_free(decoded);
+    CHECK(tpt_av_engine_finish_decode_workers(decoder));
+    tpt_av_engine_free(decoder);
+
     tpt_av_engine_free(engine);
     tpt_av_session_free(session);
     return 0;
 }
 
+/* Loads a CLAP bundle (the clap-gain fixture) and checks parameters, processing,
+ * and clamping. Only runs when a bundle path is passed on the command line. */
+static int run_plugin(const char *bundle) {
+    TpAvPlugin *plugin = NULL;
+    CHECK(tpt_av_plugin_load(bundle, 48000.0, 2, 512, &plugin));
+
+    const char *name = NULL;
+    CHECK(tpt_av_plugin_name(plugin, &name));
+    EXPECT(strcmp(name, "TPT Test Gain") == 0);
+
+    size_t count = 0;
+    CHECK(tpt_av_plugin_parameter_count(plugin, &count));
+    EXPECT(count == 1);
+    TpAvParameterInfo info;
+    CHECK(tpt_av_plugin_parameter_info(plugin, 0, &info));
+    EXPECT(info.id == 0 && info.default_value > 0.49f && info.default_value < 0.51f);
+    EXPECT(tpt_av_plugin_set_parameter(plugin, 99, 0.5f) == TpAvStatus_NotFound);
+
+    /* Default gain 0.5 halves a constant 0.8 block, processed in place. */
+    float block[512 * 2];
+    for (size_t i = 0; i < sizeof block / sizeof block[0]; i++) block[i] = 0.8f;
+    CHECK(tpt_av_plugin_process(plugin, block, 256));
+    EXPECT(block[0] > 0.39f && block[0] < 0.41f);
+
+    /* Gain 1.0 passes the block through; an oversized block is refused. */
+    CHECK(tpt_av_plugin_set_parameter(plugin, 0, 1.0f));
+    for (size_t i = 0; i < sizeof block / sizeof block[0]; i++) block[i] = 0.8f;
+    CHECK(tpt_av_plugin_process(plugin, block, 256));
+    EXPECT(block[0] > 0.79f && block[0] < 0.81f);
+    EXPECT(tpt_av_plugin_process(plugin, block, 513) == TpAvStatus_InvalidArgument);
+
+    size_t dropped = 99;
+    CHECK(tpt_av_plugin_dropped_events(plugin, &dropped));
+    EXPECT(dropped == 0);
+
+    tpt_av_plugin_free(plugin);
+    return 0;
+}
+
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        fprintf(stderr, "usage: %s <scratch-dir>\n", argv[0]);
+    if (argc != 2 && argc != 3) {
+        fprintf(stderr, "usage: %s <scratch-dir> [clap-bundle]\n", argv[0]);
         return 2;
     }
     int code = run(argv[1]);
+    if (code == 0 && argc == 3) code = run_plugin(argv[2]);
     if (code == 0) printf("smoke: ok\n");
     return code;
 }
