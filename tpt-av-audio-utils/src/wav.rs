@@ -342,11 +342,13 @@ impl<W: Write + Seek> WavWriter<W> {
         self.writer.flush().map_err(io_err)
     }
 
-    /// Patches the RIFF and `data` chunk sizes and flushes to disk.
-    pub fn finalize(mut self) -> Result<(), AudioError> {
+    /// Patches the RIFF and `data` chunk sizes, flushes, and returns the
+    /// underlying writer. An in-memory writer (`Cursor<Vec<u8>>`) yields its bytes this way.
+    pub fn finalize(mut self) -> Result<W, AudioError> {
         self.writer.flush().map_err(io_err)?;
         if self.container == Container::Rf64 {
-            return self.patch_rf64();
+            self.patch_rf64()?;
+            return Ok(self.writer);
         }
         // `write_sample` caps the payload, so these conversions cannot fail;
         // checked anyway so a future change cannot silently truncate a header.
@@ -367,7 +369,8 @@ impl<W: Write + Seek> WavWriter<W> {
             .write_all(&data_size.to_le_bytes())
             .map_err(io_err)?;
 
-        self.writer.flush().map_err(io_err)
+        self.writer.flush().map_err(io_err)?;
+        Ok(self.writer)
     }
 }
 

@@ -138,7 +138,7 @@ impl AudioFileSink {
     /// Completes the file. Call this exactly once, after the last `write`.
     pub fn finish(self) -> Result<(), AudioError> {
         match self.inner {
-            SinkInner::Wav(w) => w.finalize(),
+            SinkInner::Wav(w) => w.finalize().map(|_| ()),
             SinkInner::Flac(w) => w.finalize().map(|_| ()),
         }
     }
