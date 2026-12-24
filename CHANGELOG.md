@@ -52,7 +52,7 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   (`Result<W, AudioError>`, was `Result<(), AudioError>`), so an in-memory buffer can
   be recovered. Callers that ignored the value need `.map(|_| ())`.
 
-
+### Added — CLI, examples, and export formats
 - **`tpt-av` command-line tool** (`tpt-av-audio`): `inspect`, `convert`, `validate`
   (session JSON checks: unknown assets, missing audio files, clips reading past the
   end of their source), and `render` (session JSON to WAV).
@@ -99,9 +99,18 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 - **`session_problem_counts`** in the facade: the validation logic now lives in one place, shared by the
   C ABI and the Python bindings.
 
+### Added — release tracking and tests (2026-12-25)
+- **`PUBLISH.md`**: a crates.io release tracker for `tpt-av-audio-*` 0.1.0, with the
+  publish order and the dry-run status of each crate. Publishing needs crates.io
+  credentials, so it is not done yet.
+- **End-to-end PipeWire test** (`tpt-av-audio-io/tests/os_backend.rs`): plays a 440 Hz
+  tone to a null sink through the backend and records the sink monitor with `pw-cat`.
+  It runs in the Ubuntu `os-audio` CI job, but has not yet run on a PipeWire daemon.
+
 ### Fixed — review pass 2
 - **WAV export past 4 GiB** wrote a corrupt header (the byte counter overflowed a `u32`).
-  Writes past the RIFF limit now return an error. RF64 output is not yet implemented.
+  Writes past the RIFF limit now return an error. RF64 output (see above) removes that
+  limit.
 - **PipeWire capture** padded with silence on EOF, hiding a dead `pw-cat` or an unplugged
   device. EOF is now an error, surfaced through `StreamHandle::take_errors`.
 - **`Engine::new` and `insert_pcm`** accepted invalid input (zero channels, zero buffer size,
@@ -208,6 +217,7 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   `master` branch.
 - Workspace: `[workspace.package]` (version 0.1.0, edition 2021, license
   `MIT OR Apache-2.0`, rust-version 1.75) and shared `[workspace.dependencies]`.
+  The `clap` feature needs Rust 1.85, so the MSRV CI job leaves it out.
 
 ### Changed
 - Licensing stays **dual MIT / Apache-2.0** across the pivot (overriding
@@ -247,9 +257,10 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   releases, so the crates that depend on them (`tpt-av-audio-core`,
   `tpt-av-audio`) cannot be published to crates.io yet. Without the
   `cadence` feature, WAV decoding uses the built-in fallback.
-- PipeWire stream playback/capture is pending the native `pipewire-rs`
-  port; enumeration works.
-- CoreAudio and Archon backends are stubs.
+- PipeWire streams use `pw-cat` subprocesses; the native `pipewire-rs` port is pending.
+  Device enumeration uses `pw-dump`.
+- The CoreAudio backend (AUHAL) is implemented but not yet verified on macOS hardware.
+  The Archon backend is a stub.
 - VST3 is not supported (license conflict); `nih-plug` cannot provide
   hosting (it is a plugin *development* framework). CLAP hosting is
   implemented behind the `clap` feature.
