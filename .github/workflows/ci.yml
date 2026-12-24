@@ -166,6 +166,23 @@ jobs:
       - name: Build (clap feature)
         run: cargo build --workspace --features tpt-av-audio/clap
 
+      # The host test loads a real CLAP bundle built from tests/fixtures/clap-gain.
+      # Build it, give it the .clap extension, and point the test at it.
+      - name: Build CLAP gain fixture
+        shell: bash
+        run: |
+          cargo build --manifest-path tpt-av-audio-plugin/tests/fixtures/clap-gain/Cargo.toml
+          out=tpt-av-audio-plugin/tests/fixtures/clap-gain/target/debug
+          case "$RUNNER_OS" in
+            Windows) lib=tpt_clap_gain.dll ;;
+            macOS) lib=libtpt_clap_gain.dylib ;;
+            *) lib=libtpt_clap_gain.so ;;
+          esac
+          cp "$out/$lib" "$out/tpt-clap-gain.clap"
+          # pwd -W prints a Windows path under Git Bash; elsewhere it fails and pwd is used.
+          bundle="$(cd "$out" && pwd -W 2>/dev/null || pwd)/tpt-clap-gain.clap"
+          echo "TPT_CLAP_GAIN_FIXTURE=$bundle" >> "$GITHUB_ENV"
+
       - name: Test (clap feature)
         run: cargo test --workspace --features tpt-av-audio/clap
 

@@ -6,16 +6,11 @@
 //! The test needs the fixture built and its path in `TPT_CLAP_GAIN_FIXTURE`.
 //! Without the variable it is skipped, so a plain `cargo test` still passes.
 //!
-//! The test is `#[ignore]`d because it currently fails, and the failure is a
-//! real bug in the host. The fixture follows the CLAP C header, where
-//! `clap_audio_buffer.data32`/`data64` are a union. clack-host 0.2 declares
-//! them as two fields (via clap-sys 0.5 and 0.6), so `channel_count` lands
-//! where a real plugin reads the null `data64` pointer. Real plugins therefore
-//! see zero channels and process nothing. The fixture passes when its struct
-//! matches clack's layout, which confirms the cause.
-//!
-//! Reproduce with:
-//! `TPT_CLAP_GAIN_FIXTURE=<path> cargo test -p tpt-av-audio-plugin --features clap -- --ignored`
+//! The fixture follows the CLAP C header, where `clap_audio_buffer`'s
+//! `data32`/`data64` are a union. clack-host 0.2 (via clap-sys 0.5 and 0.6)
+//! declares them as two fields. The host works around this by calling
+//! `process` with its own `RawAudioBuffer`. Before that workaround this test
+//! failed, because real plugins saw zero channels.
 
 #![cfg(feature = "clap")]
 
@@ -29,7 +24,6 @@ use tpt_av_audio_utils::AudioBuffer;
 const FIXTURE_GAIN: f32 = 0.5;
 
 #[test]
-#[ignore = "host bug: clack-host/clap-sys lay out clap_audio_buffer wrongly; see module docs"]
 fn hosts_real_clap_binary_and_applies_its_processing() {
     let Some(path) = std::env::var_os("TPT_CLAP_GAIN_FIXTURE").map(PathBuf::from) else {
         eprintln!("skipped: set TPT_CLAP_GAIN_FIXTURE to the built clap-gain .clap bundle");

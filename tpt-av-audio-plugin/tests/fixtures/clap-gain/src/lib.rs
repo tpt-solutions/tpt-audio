@@ -68,8 +68,8 @@ pub struct ClapPlugin {
 #[repr(C)]
 pub struct ClapAudioBuffer {
     // The CLAP header makes `data32` and `data64` a union, so the struct is
-    // one pointer wide. clack-host 0.2 (via clap-sys 0.5 and 0.6) declares them
-    // as two fields, which moves `channel_count`. See tests/clap_fixture.rs.
+    // one pointer wide. clap-sys 0.5/0.6 declare two fields instead; the
+    // tpt-av-audio-plugin host works around that with its own struct.
     data32: *mut *mut f32,
     channel_count: u32,
     latency: u32,
