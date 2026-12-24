@@ -1,0 +1,30 @@
+[package]
+name = "tpt-av-audio-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "C ABI for the tpt-audio engine: sessions, offline render and convert, and a pull-model real-time engine"
+readme = "README.md"
+keywords = ["audio", "ffi", "c", "daw"]
+categories = ["multimedia::audio", "api-bindings"]
+
+[lib]
+# cdylib: a shared library for C callers. staticlib: link-in archive.
+# rlib: lets the integration tests in tests/ call the exported functions.
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+tpt-av-audio = { workspace = true }
+tpt-av-audio-core = { workspace = true }
+tpt-av-audio-timeline = { workspace = true }
+tpt-av-audio-utils = { workspace = true }
+
+[features]
+# Forward to the facade: decode FLAC and AIFF through tpt-cadence.
+cadence = ["tpt-av-audio/cadence"]
+
+[package.metadata.docs.rs]
+all-features = true

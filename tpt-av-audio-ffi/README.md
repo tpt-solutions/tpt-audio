@@ -1,0 +1,88 @@
+# tpt-av-audio-ffi
+
+A C ABI for the tpt-audio engine. It builds as a shared library (`cdylib`), a
+static library (`staticlib`), and a C header, `include/tpt_av_audio.h`, which
+cbindgen generates from the Rust source.
+
+## What it covers
+
+- **Sessions:** create, load, save, edit tracks, assets, and clips, validate,
+  and render a timeline document. No audio device is needed.
+- **Offline:** convert a file to another format, and inspect a file's rate,
+  channels, and length.
+- **Real-time engine (pull model):** you own the audio thread. Each callback
+  calls `tpt_av_engine_render` for one block and receives interleaved `f32`
+  samples. The render path does not allocate, lock, or touch the disk. Clip
+  edits, undo and redo, and asset loading run on your control thread.
+
+Formats are the `TPT_AV_FORMAT_*` constants: PCM16, PCM24, FLOAT32, FLAC16,
+and FLAC24. FLAC *inspect* needs the `cadence` feature, because the built-in
+decoder reads WAV only.
+
+## Conventions
+
+- Every fallible call returns a `TpAvStatus`. Zero is success. On failure,
+  `tpt_av_last_error_message()` returns a message until the next `tpt_av_*`
+  call on the same thread.
+- Outputs are written through out-parameters. A null out-parameter fails with
+  `TpAvStatus_NullArgument`, and no handle is created.
+- Handles are opaque. Free each with its `*_free` function. Freeing null is a
+  no-op.
+- Handles are not thread-safe. Use one handle from one thread at a time. The
+  engine's `render` must be called only from the audio thread, and never
+  concurrently with edits on the same engine.
+- Every entry point catches panics and returns `Panic`. No unwind crosses the
+  C boundary.
+- IDs (tracks, assets, clips) are `uint64_t`, minted by the library.
+
+## Example
+
+```c
+#include "tpt_av_audio.h"
+
+TpAvSession *session = NULL;
+tpt_av_session_new("demo", 48000, &session);
+
+uint64_t track = 0, asset = 0, clip = 0;
+tpt_av_session_add_track(session, "lead", &track);
+tpt_av_session_add_asset(session, "vocal.wav", &asset);
+tpt_av_session_add_clip(session, track, asset, 0, 48000, &clip);
+
+tpt_av_session_render(session, "mix.flac", TPT_AV_FORMAT_FLAC24);
+
+TpAvEngine *engine = NULL;
+tpt_av_engine_create(session, 256, 2, &engine);
+float block[256 * 2];
+if (tpt_av_engine_render(engine, block, 256) != TpAvStatus_Ok) {
+    fprintf(stderr, "%s\n", tpt_av_last_error_message());
+}
+
+tpt_av_engine_free(engine);
+tpt_av_session_free(session);
+```
+
+## Building
+
+```sh
+cargo build --release -p tpt-av-audio-ffi
+# Link against target/release/libtpt_av_audio_ffi.a (or the .so/.dylib/.dll).
+```
+
+Regenerate the header after changing any exported signature:
+
+```sh
+cbindgen --config tpt-av-audio-ffi/cbindgen.toml --crate tpt-av-audio-ffi \
+  --output tpt-av-audio-ffi/include/tpt_av_audio.h
+```
+
+CI regenerates the header and fails if the committed copy differs. It also
+compiles `tests/c/smoke.c` with the system C compiler on Linux, macOS, and
+Windows (MSVC), and runs it.
+
+## Limits
+
+- `tpt_av_session_add_asset` decodes the whole file to learn its length. Large
+  files take time.
+- `tpt_av_engine_create` decodes every asset in the session before returning.
+- The render block size is fixed at creation. `frames` must match it.
+- Not yet exposed: waveform overviews, decode workers, and CLAP plugins.
