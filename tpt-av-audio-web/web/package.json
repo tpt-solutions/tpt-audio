@@ -1,0 +1,15 @@
+{
+  "name": "tpt-av-audio-web-preview",
+  "private": true,
+  "type": "module",
+  "description": "Browser preview for tpt-audio. Serve this directory and open index.html.",
+  "scripts": {
+    "build": "bash ../build.sh",
+    "serve": "node serve.mjs",
+    "test:node": "node --test test/node.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.60.0"
+  }
+}

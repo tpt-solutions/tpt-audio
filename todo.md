@@ -336,6 +336,19 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 
 ---
 
+## Browser Preview (2026-12-24)
+
+- [x] Engine compiled to WebAssembly (`tpt-av-audio-web`); native tests pass (10)
+- [x] Project API for playback, timeline edits, undo and redo, waveforms, WAV and FLAC export
+- [x] AudioWorklet engine with message commands; main-thread mirror checked by ack ids
+- [x] Timeline canvas (ruler, tracks, waveforms, playhead, seek, drag, delete, undo and redo keys)
+- [x] Node tests (8) against the Node build of the wasm package
+- [x] Playwright headless-Chromium smoke test (Playwright 1.60.0)
+- [x] CI job `browser-preview` (not yet run on GitHub; passes locally)
+- [ ] Verify in Firefox and Safari (best effort; only Chromium has been run)
+- [ ] Decode formats other than WAV in the browser (out of scope for now)
+- [ ] Microphone recording and hosting (out of scope)
+
 ## Open Questions / Risks
 - ~~`gui`/`desktop` retirement destination not yet chosen (Phase 0)~~ — **resolved:** split out into its own repo, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer) (formerly archived under `legacy/`, now removed from this repo)
 - ~~`tpt-cadence` repo availability is an external blocker for Phase 4~~ — **resolved:** pushed to GitHub, now a git dependency; opus/aac/mp3/vorbis codecs remain in progress upstream but are outside this repo's scope

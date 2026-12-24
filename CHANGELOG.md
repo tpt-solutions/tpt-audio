@@ -23,7 +23,25 @@ packaging, signing/website docs, `spec.txt`) has been split out into its own
 repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 (formerly archived here under `legacy/`).
 
-### Added — review pass 2 (2026-12-24)
+### Added — browser preview (2026-12-24)
+- **`tpt-av-audio-web`**: the engine compiled to WebAssembly, with a small browser
+  preview. The audio runs in an AudioWorklet and commands are sent to it as messages.
+  A mirror instance on the main thread draws the timeline and exports files. Every
+  command is checked against the worklet's ids, so the two cannot drift silently.
+  - Playback, timeline editing (add track, add clip, move, remove), undo and redo,
+    and export to WAV (16-bit, 24-bit, float) or FLAC (16-bit, 24-bit).
+  - WAV decoding in the browser, from memory. Other formats are not decoded there.
+  - Node tests for the control instance and one headless-Chromium smoke test.
+  - Browsers: current Chrome, Firefox and Safari (best effort). No SharedArrayBuffer.
+    Served on localhost only; the app is not hosted or published.
+  - Built by `tpt-av-audio-web/build.sh`, which needs wasm-bindgen-cli 0.2.130.
+
+### Changed — browser preview (2026-12-24)
+- **`tpt-av-audio-utils`**: `WavWriter::finalize` now returns the inner writer
+  (`Result<W, AudioError>`, was `Result<(), AudioError>`), so an in-memory buffer can
+  be recovered. Callers that ignored the value need `.map(|_| ())`.
+
+
 - **`tpt-av` command-line tool** (`tpt-av-audio`): `inspect`, `convert`, `validate`
   (session JSON checks: unknown assets, missing audio files, clips reading past the
   end of their source), and `render` (session JSON to WAV).

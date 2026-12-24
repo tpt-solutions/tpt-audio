@@ -314,3 +314,44 @@ jobs:
         run: |
           python -m pip install dist/*.whl
           cd "$RUNNER_TEMP" && python -m pytest -q "$GITHUB_WORKSPACE/tpt-av-audio-py/tests/python"
+
+  # The browser preview runs the engine as WebAssembly in an AudioWorklet. Build
+  # the wasm package, run the Node tests against the Node build, then run one
+  # headless-Chromium smoke test. wasm-bindgen-cli must match the crate's pin.
+  browser-preview:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tpt-av-audio-web/web/package-lock.json
+
+      - name: Install wasm-bindgen-cli
+        run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+
+      - name: Build wasm package
+        run: bash tpt-av-audio-web/build.sh
+
+      - name: Install web dependencies
+        working-directory: tpt-av-audio-web/web
+        run: npm ci
+
+      - name: Node tests
+        working-directory: tpt-av-audio-web/web
+        run: npm run test:node
+
+      - name: Install Chromium
+        working-directory: tpt-av-audio-web/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser smoke test
+        working-directory: tpt-av-audio-web/web
+        run: npm run test:e2e

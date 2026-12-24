@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>tpt-audio browser preview</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; color: #1d1d1f; background: #fafafa; }
+    h1 { font-size: 18px; margin: 0 0 12px; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+    button, select, input { font: inherit; padding: 4px 8px; }
+    #timeline { display: block; width: 1000px; max-width: 100%; border: 1px solid #c7c7cc; background: #fff; cursor: default; }
+    #status { min-height: 1.4em; margin-top: 8px; color: #444; }
+    #status.error { color: #b00020; }
+    .hint { color: #6e6e73; font-size: 12px; }
+  </style>
+</head>
+<body data-position="0">
+  <h1>tpt-audio browser preview</h1>
+
+  <div class="bar">
+    <button id="start">Start audio</button>
+    <input id="file" type="file" accept=".wav,audio/wav" disabled>
+    <button id="add-track" disabled>Add track</button>
+    <select id="track-select" disabled></select>
+    <select id="asset-select" disabled></select>
+    <label>start <input id="clip-start" type="number" min="0" value="0" step="1" style="width:9em"></label>
+    <button id="add-clip" disabled>Add clip</button>
+  </div>
+
+  <div class="bar">
+    <button id="play" disabled>Play</button>
+    <span id="position">0.00 s</span>
+    <button id="undo" disabled>Undo</button>
+    <button id="redo" disabled>Redo</button>
+    <select id="format" disabled>
+      <option value="pcm16">WAV 16-bit</option>
+      <option value="pcm24">WAV 24-bit</option>
+      <option value="float32">WAV float</option>
+      <option value="flac16">FLAC 16-bit</option>
+      <option value="flac24">FLAC 24-bit</option>
+    </select>
+    <button id="export" disabled>Export</button>
+  </div>
+
+  <canvas id="timeline" width="1000" height="260" tabindex="0" aria-label="Timeline"></canvas>
+  <div class="hint">Click the ruler to seek. Drag a clip to move it. Select a clip and press Delete to remove it. Ctrl+Z undoes, and Ctrl+Y or Ctrl+Shift+Z redoes.</div>
+  <div id="status" role="status">Starting audio engine…</div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
