@@ -286,7 +286,10 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
   should not vary across platforms. `build-and-test` runs `cargo test --all` on Linux, macOS, and
   Windows, and passed on all three (CI run 51590631493).
-- [ ] **End-to-end PipeWire stream test** in CI (only `pw_cat_args` unit tests exist today).
+- [~] **End-to-end PipeWire stream test** in CI. `tone_played_to_null_sink_is_recorded_from_its_monitor`
+  (`tpt-av-audio-io/tests/os_backend.rs`) plays a 440 Hz tone to the `ci-null` sink through the backend
+  and records the sink's monitor with `pw-cat`. It checks the level and pitch. It runs in the Ubuntu
+  `os-audio` job. It type-checks for Linux and has not yet run on a PipeWire daemon.
 - [x] **Real CLAP plugin fixture**: `tpt-av-audio-plugin/tests/fixtures/clap-gain` is a standalone
   gain plugin that follows the CLAP C ABI. `tests/clap_fixture.rs` loads it through the host. The
   `clap` CI job builds it and sets `TPT_CLAP_GAIN_FIXTURE`. It has one parameter and handles note-on
