@@ -218,3 +218,64 @@ jobs:
 
       - name: Check wasm32 build (utils, timeline, core)
         run: cargo check -p tpt-av-audio-utils -p tpt-av-audio-timeline -p tpt-av-audio-core --target wasm32-unknown-unknown
+
+  # The C header is generated from the Rust sources by cbindgen. Regenerate it
+  # here and fail if the committed copy is stale, so the C API cannot drift.
+  c-header:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install cbindgen
+        run: cargo install cbindgen --version 0.29.4 --locked
+
+      - name: Regenerate the header and compare
+        run: |
+          cbindgen --config tpt-av-audio-ffi/cbindgen.toml --crate tpt-av-audio-ffi \
+            --output tpt-av-audio-ffi/include/tpt_av_audio.h
+          git diff --exit-code -- tpt-av-audio-ffi/include/tpt_av_audio.h
+
+  # Builds the library, compiles a plain C program against the public header,
+  # and runs it. The program covers sessions, offline render, convert, and the
+  # real-time engine, so it exercises the ABI as C callers use it.
+  c-abi:
+    name: C ABI smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the library
+        run: cargo build --release -p tpt-av-audio-ffi
+
+      - name: Build and run the C smoke test (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -pedantic \
+            -I tpt-av-audio-ffi/include tpt-av-audio-ffi/tests/c/smoke.c \
+            -o "$RUNNER_TEMP/smoke" target/release/libtpt_av_audio_ffi.a \
+            -lpthread -ldl -lm
+          "$RUNNER_TEMP/smoke" "$RUNNER_TEMP"
+
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build and run the C smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cl /nologo /std:c11 /W3 /I tpt-av-audio-ffi\include tpt-av-audio-ffi\tests\c\smoke.c `
+            target\release\tpt_av_audio_ffi.dll.lib /Fe:smoke.exe
+          Copy-Item target\release\tpt_av_audio_ffi.dll .
+          .\smoke.exe $env:RUNNER_TEMP
