@@ -24,7 +24,9 @@
 
 #![allow(unsafe_code)]
 
+use std::ffi::c_void;
 use std::path::Path;
+use std::ptr;
 use std::sync::OnceLock;
 
 use clack_extensions::params::{ParamInfoBuffer, PluginParams};
@@ -39,6 +41,48 @@ use crate::HostedPlugin;
 /// Upper bound on events queued between two `process` calls. Events past
 /// this are dropped (and counted) rather than allocating on the audio thread.
 const EVENT_CAPACITY: usize = 1_024;
+
+/// Most channels a node accepts. Per-block channel pointer arrays live on the
+/// stack, so this bounds them without allocating on the audio thread.
+const MAX_CHANNELS: usize = 32;
+
+const CLAP_PROCESS_ERROR: i32 = 0;
+
+/// `clap_audio_buffer_t` as the CLAP C header defines it.
+///
+/// The header makes `data32` and `data64` a union, so the struct is one pointer
+/// wide. `clack-host` 0.2 (via `clap-sys` 0.5 and 0.6) declares them as two
+/// fields, which moves `channel_count` to the wrong offset. A real plugin would
+/// then see zero channels. This node therefore builds its own buffers and only
+/// uses the 32-bit path. Those buffers reach the plugin through
+/// [`RawProcess`]. Fixture: `tests/clap_fixture.rs`.
+#[repr(C)]
+struct RawAudioBuffer {
+    data32: *mut *mut f32,
+    channel_count: u32,
+    latency: u32,
+    constant_mask: u64,
+}
+
+/// `clap_process_t`, the same as `clap-sys`'s except that it uses
+/// [`RawAudioBuffer`].
+#[repr(C)]
+struct RawProcess {
+    steady_time: i64,
+    frames_count: u32,
+    transport: *const c_void,
+    audio_inputs: *const RawAudioBuffer,
+    audio_outputs: *mut RawAudioBuffer,
+    audio_inputs_count: u32,
+    audio_outputs_count: u32,
+    in_events: *const c_void,
+    out_events: *const c_void,
+}
+
+/// The plugin's `process` entry point, typed for [`RawProcess`]. Taken from the
+/// plugin's `clap_plugin` struct and cast, which is ABI-compatible because
+/// only the buffer struct differs.
+type RawProcessFn = unsafe extern "C" fn(*const c_void, *const RawProcess) -> i32;
 
 /// Minimal CLAP host callback set: only fetches the plugin's `params`
 /// extension during initialization, and otherwise does nothing.
@@ -172,8 +216,10 @@ pub struct ClapPluginNode {
     parameters: Vec<ParameterInfo>,
     channels: u16,
     max_block_frames: usize,
-    input_ports: AudioPorts,
-    output_ports: AudioPorts,
+    /// The plugin's `clap_plugin`, as `*const c_void`. Valid while `instance` lives.
+    plugin_ptr: *const c_void,
+    /// The plugin's `process` entry point, cast to the header-correct type.
+    process_fn: RawProcessFn,
     scratch_in: Vec<Vec<f32>>,
     scratch_out: Vec<Vec<f32>>,
     queue: EventQueue,
@@ -225,6 +271,12 @@ impl ClapPluginNode {
         )
         .map_err(|e| AudioError::Backend(format!("clap: invalid host info: {e}")))?;
 
+        if channels as usize > MAX_CHANNELS {
+            return Err(AudioError::InvalidConfig(format!(
+                "clap: {channels} channels exceeds the {MAX_CHANNELS}-channel limit"
+            )));
+        }
+
         let mut instance = PluginInstance::<ClapHost>::new(
             |_| ClapHostShared {
                 params: OnceLock::new(),
@@ -247,6 +299,22 @@ impl ClapPluginNode {
 
         let parameters = Self::snapshot_parameters(&mut instance);
 
+        // Take the raw plugin pointer and `process` entry point now. The
+        // handle borrows `instance`, so it is dropped before `instance` moves.
+        let (plugin_ptr, process_fn) = {
+            let handle = instance.plugin_handle();
+            let raw = handle.as_raw();
+            let process = raw.process.ok_or_else(|| {
+                AudioError::Backend(format!("clap: {path:?} exposes no process entry point"))
+            })?;
+            // SAFETY: both are `unsafe extern "C" fn` pointers that take a
+            // `clap_plugin` pointer and a `clap_process` pointer and return an
+            // `i32`-sized status. The only difference is the buffer struct
+            // behind the second pointer, which `RawProcess` replaces.
+            let process_fn: RawProcessFn = unsafe { std::mem::transmute(process) };
+            (handle.as_raw_ptr() as *const c_void, process_fn)
+        };
+
         let processor = stopped
             .start_processing()
             .map_err(|_| AudioError::Backend("clap: failed to start processing".to_string()))?;
@@ -259,8 +327,8 @@ impl ClapPluginNode {
             parameters,
             channels,
             max_block_frames,
-            input_ports: AudioPorts::with_capacity(channels as usize, 1),
-            output_ports: AudioPorts::with_capacity(channels as usize, 1),
+            plugin_ptr,
+            process_fn,
             scratch_in: vec![vec![0.0; max_block_frames]; channels as usize],
             scratch_out: vec![vec![0.0; max_block_frames]; channels as usize],
             queue: EventQueue::with_capacity(EVENT_CAPACITY),
@@ -410,38 +478,57 @@ impl HostedPlugin for ClapPluginNode {
         self.queue.fill(&mut self.input_events);
         self.queue.clear();
 
-        let input_audio = self.input_ports.with_input_buffers([AudioPortBuffer {
+        if self.processor.is_none() {
+            return Err(AudioError::Backend(
+                "clap: plugin already deactivated".into(),
+            ));
+        }
+
+        // Channel pointers for this block, on the stack so nothing allocates.
+        let mut in_ptrs = [ptr::null_mut::<f32>(); MAX_CHANNELS];
+        let mut out_ptrs = [ptr::null_mut::<f32>(); MAX_CHANNELS];
+        for c in 0..self.channels as usize {
+            in_ptrs[c] = self.scratch_in[c].as_mut_ptr();
+            out_ptrs[c] = self.scratch_out[c].as_mut_ptr();
+        }
+        let channel_count = u32::from(self.channels);
+        let input = RawAudioBuffer {
+            data32: in_ptrs.as_mut_ptr(),
+            channel_count,
             latency: 0,
-            channels: AudioPortBufferType::f32_input_only(
-                self.scratch_in
-                    .iter_mut()
-                    .map(|ch| InputChannel::variable(&mut ch[..frames])),
-            ),
-        }]);
-        let mut output_audio = self.output_ports.with_output_buffers([AudioPortBuffer {
+            constant_mask: 0,
+        };
+        let mut output = RawAudioBuffer {
+            data32: out_ptrs.as_mut_ptr(),
+            channel_count,
             latency: 0,
-            channels: AudioPortBufferType::f32_output_only(
-                self.scratch_out.iter_mut().map(|ch| &mut ch[..frames]),
-            ),
-        }]);
+            constant_mask: 0,
+        };
 
         let input_events = self.input_events.as_input();
         let mut output_events = self.output_events.as_output();
+        let in_events = input_events.as_raw() as *const _ as *const c_void;
+        let out_events = output_events.as_raw() as *const _ as *const c_void;
 
-        let processor = self
-            .processor
-            .as_mut()
-            .ok_or_else(|| AudioError::Backend("clap: plugin already deactivated".into()))?;
-        processor
-            .process(
-                &input_audio,
-                &mut output_audio,
-                &input_events,
-                &mut output_events,
-                Some(self.steady_time),
-                None,
-            )
-            .map_err(|e| AudioError::Backend(format!("clap: process failed: {e}")))?;
+        let block = RawProcess {
+            steady_time: self.steady_time as i64,
+            frames_count: frames as u32,
+            transport: ptr::null(),
+            audio_inputs: &input,
+            audio_outputs: &mut output,
+            audio_inputs_count: 1,
+            audio_outputs_count: 1,
+            in_events,
+            out_events,
+        };
+        // SAFETY: `plugin_ptr` is the live plugin, and the processor above keeps
+        // it started. `block` and the buffers it points to outlive the call.
+        let status = unsafe { (self.process_fn)(self.plugin_ptr, &block) };
+        if status == CLAP_PROCESS_ERROR {
+            return Err(AudioError::Backend(
+                "clap: plugin reported an error from process".into(),
+            ));
+        }
 
         self.output_events.clear();
         self.steady_time = self.steady_time.wrapping_add(frames as u64);
