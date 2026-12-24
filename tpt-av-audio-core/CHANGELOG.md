@@ -5,11 +5,9 @@ All notable changes to this crate are documented here. See the
 and the versioning scheme (all crates in this workspace share one version
 number).
 
-## [0.2.0] — Unreleased
+## [0.1.0] — Unreleased
 
 ### Added
-- `cadence` (AIFF/FLAC/WAV via tpt-cadence) is now a default feature, so
-  AIFF and FLAC decode out of the box. Disable with `default-features = false`.
 - Initial release as part of the `tpt-av-audio-*` engine workspace pivot:
   `AudioGraph`/`AudioNode` (topologically ordered, real-time safe),
   `TrackMixer` (balance-law pan, mute, solo), built-in DSP (gain,
@@ -37,6 +35,7 @@ number).
   crossfades blend the overlap correctly.
 
 ### Changed
+- The `cadence` feature is opt-in (`default = []`). AIFF and FLAC decode only when it is enabled.
 - Dropped `hound` (Apache-2.0-only, no MIT alternative) in favor of a
   small in-house WAV decoder built on `tpt-av-audio-utils::wav`, used as
   the no-`cadence` fallback.
