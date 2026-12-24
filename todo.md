@@ -152,7 +152,7 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 - [x] Remove/archive retired `core`, `gui`, `desktop`, `platform-*` crates per Phase 0 decision (all under `legacy/`, excluded from workspace)
 - [x] Update `wix/`, `packaging/linux`, `docs/SIGNING.md`, `docs/WEBSITE.md`, `QUICKSTART.md` — retired: installer/packaging/signing/website docs moved to `legacy/`; QUICKSTART rewritten for the library model
 - [x] Update CHANGELOG.md with pivot notes and new crate versions
-- [ ] Publish crates to crates.io under `tpt-av-audio-*` namespace (utils → timeline → core → io → plugin, dependency order)
+- [ ] Publish crates to crates.io under `tpt-av-audio-*` namespace (utils → timeline → core → io → plugin, then the `tpt-av-audio` facade, dependency order)
   **Needs a human:** requires crates.io credentials; `cargo publish -p tpt-av-audio-utils` first, then the rest in dependency order.
 - [x] Final README pass: vision, ecosystem diagram, crate table, quickstart for library consumers
 - [ ] Tag `0.1.0` release across workspace
@@ -258,8 +258,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 - [ ] **Migration path**: when format v2 is introduced, add a `migrate_v1_to_v2` step in `load`.
 
 ### Publishing and defaults
-- [ ] **Add `tpt-av-audio` to the crates.io publish list**: `todo.md` Phase 6 omits the facade
-  crate that the README tells users to `cargo add`.
+- [x] **Add `tpt-av-audio` to the crates.io publish list**: `todo.md` Phase 6 omitted the facade
+  crate that the README tells users to `cargo add`. It is now last in that list.
 - [ ] **Publish the `tpt-av-cadence-*` crates first**: `tpt-av-audio-core` depends on them via
   git, and crates.io rejects git-only dependencies. They must be on crates.io before the core
   crate can be published.
@@ -273,8 +273,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
 
 ### Testing
 - [x] **Compile the README quickstart**: the root README snippet now wraps in `main` so it compiles
-  as written. The facade's `lib.rs` doctest compiles the same code, but the two copies are not
-  synced automatically; a drift check is still open.
+  as written. The facade's `lib.rs` doctest compiles the same code. The `readme_sync` test in
+  `tpt-av-audio/tests/` fails if the two copies drift apart.
 - [x] **Golden-audio regression test**: `offline::tests::golden_render_matches_reference_hash`
   hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
   should not vary across platforms. Not yet confirmed on the Linux or macOS CI runners.
