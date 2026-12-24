@@ -246,8 +246,14 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   (non-zero sample rate, channels, and buffer size; whole frames) and return `InvalidConfig`.
 - [x] **Version mismatch**: decided on `0.1.0`. Both CHANGELOG headings were relabelled from
   `0.2.0`, since nothing has been released.
-- [ ] **Uncommitted debug code**: `tpt-av-audio-io/tests/os_backend.rs` `diagnose_pw_dump` is
-  marked TEMPORARY. Remove it once the empty-enumeration failure on Linux CI is fixed.
+- [x] **Uncommitted debug code**: `tpt-av-audio-io/tests/os_backend.rs` `diagnose_pw_dump` was
+  marked TEMPORARY. It is no longer in the repo (checked 2026-12-25), so nothing remains to remove.
+- [ ] **CLAP host passes the wrong audio buffer layout** (found by the fixture). `clap-sys` 0.5.0 and
+  0.6.0 declare `clap_audio_buffer.data32`/`data64` as two fields. The CLAP header makes them a union.
+  Real plugins read `channel_count` from the null `data64` slot, see zero channels, and process
+  nothing. Reproduce with `TPT_CLAP_GAIN_FIXTURE=<clap-gain .clap> cargo test -p tpt-av-audio-plugin
+  --features clap -- --ignored`. Options: move to a clack-host release that uses the union, or
+  bypass clack's buffer type for the audio ports.
 - [x] **CI pins are inconsistent**: all `actions/checkout` pins are now `@v7` (`v7.0.1` is the
   latest release). Not yet confirmed by a CI run.
 
@@ -279,8 +285,10 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
   should not vary across platforms. Not yet confirmed on the Linux or macOS CI runners.
 - [ ] **End-to-end PipeWire stream test** in CI (only `pw_cat_args` unit tests exist today).
-- [ ] **Real CLAP plugin fixture**: build a tiny gain plugin in CI so hosting runs against a real
-  `.clap` binary, not just unit tests.
+- [~] **Real CLAP plugin fixture**: `tpt-av-audio-plugin/tests/fixtures/clap-gain` is a standalone
+  gain plugin that follows the CLAP C ABI. `tests/clap_fixture.rs` loads it through the host. The test
+  is `#[ignore]`d and not in CI, because it exposes the buffer-layout bug below. Wire it into the
+  `clap` CI job once that bug is fixed.
 
 ### Missing features
 - [x] **RF64 export** for outputs above 4 GiB. `Container::Rf64` writes a `ds64` chunk. The offline
