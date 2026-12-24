@@ -14,6 +14,9 @@ says what tpt-audio is for, and what to use instead when it isn't the right fit.
 | Edit, arrange, and render a non-destructive timeline (clips, fades, crossfades, undo/redo) | **tpt-av-audio** |
 | Render a timeline to a WAV file in a build script, batch job, or CI | **tpt-av-audio** (`tpt-av render`, or `render_session_to_wav`) |
 | Host CLAP plugins inside your own signal graph | **tpt-av-audio** (`clap` feature) |
+| Edit timelines and render from Python (numpy arrays, WAV/FLAC export) | **tpt-av-audio-py** (`tpt_av_audio`, not on crates.io) |
+| Use the engine from C, C++, or another language with a C FFI | **tpt-av-audio-ffi** (shared/static library and `tpt_av_audio.h`) |
+| Preview a timeline in the browser | **tpt-av-audio-web** (WebAssembly, not published) |
 
 ## What tpt-audio is
 

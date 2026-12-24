@@ -52,6 +52,7 @@ decoder reads WAV only.
 ## Example
 
 ```c
+#include <stdio.h>
 #include "tpt_av_audio.h"
 
 TpAvSession *session = NULL;

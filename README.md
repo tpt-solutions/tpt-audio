@@ -41,6 +41,9 @@ bundles as `AudioNode`s in the graph. VST3 is not supported — the Steinberg
 VST3 SDK is GPLv3-or-proprietary dual-licensed, which conflicts with this
 workspace's MIT/Apache-2.0-only dependency policy.
 
+The `clap` feature needs Rust 1.85 or newer (`clack-host`'s minimum). The rest
+of the workspace builds on Rust 1.75.
+
 Core tenets:
 
 1. **Strictly non-destructive** — source files are never mutated; clips are
@@ -76,6 +79,9 @@ tpt-av-audio-io (routes the final buffer to OS audio hardware)
 | [`tpt-av-audio-core`](tpt-av-audio-core) | Real-time engine: `AudioGraph`, `TrackMixer`, `TimelineRenderer`, DSP, lock-free `TimelineState`, asset caches, cadence-backed decoding |
 | [`tpt-av-audio-io`](tpt-av-audio-io) | OS I/O: device enumeration + streams; WASAPI (Windows), PipeWire (Linux, `pw-dump` + `pw-cat` streams), CoreAudio (AUHAL, not yet verified on macOS hardware), Archon (research) |
 | [`tpt-av-audio-plugin`](tpt-av-audio-plugin) | Hosting foundation: parameters, envelope-driven automation, buses, side-chaining, CLAP hosting via `clack-host` (`clap` feature; VST3 will not be supported — license conflict) |
+| [`tpt-av-audio-ffi`](tpt-av-audio-ffi) | C ABI: a `cdylib`/`staticlib` and `tpt_av_audio.h` covering sessions, offline convert/inspect, the pull-model engine, overviews, decode workers, and CLAP plugins. Not published. |
+| [`tpt-av-audio-py`](tpt-av-audio-py) | Python bindings (`import tpt_av_audio`): `Session`, a pull-mode `Engine` returning numpy blocks, `convert`, `inspect`. Built with maturin; not on PyPI. |
+| [`tpt-av-audio-web`](tpt-av-audio-web) | Browser preview: the engine compiled to WebAssembly, with an AudioWorklet and a timeline UI. Not published. |
 
 ## Quickstart
 
@@ -121,9 +127,11 @@ cargo run -p tpt-av-audio --example play_file -- demo.wav
 cargo run -p tpt-av-audio --example hello_render
 ```
 
-See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough, and
-[docs/WHICH_CRATE.md](docs/WHICH_CRATE.md) if you are choosing between this and
-rodio, cpal, symphonia, or kira. The `tpt-av` command-line tool
+See [QUICKSTART.md](QUICKSTART.md) for the full walkthrough. The C, Python, and
+browser bindings each have their own README (`tpt-av-audio-ffi`, `tpt-av-audio-py`,
+`tpt-av-audio-web`). For the crates.io release plan, see [PUBLISH.md](PUBLISH.md).
+[docs/WHICH_CRATE.md](docs/WHICH_CRATE.md) covers whether this fits you or whether
+rodio, cpal, symphonia, or kira is the better choice. The `tpt-av` command-line tool
 (`cargo run -p tpt-av-audio --bin tpt-av -- <command>`) covers `inspect`, `convert`,
 `validate`, and `render`; it prints usage when given bad arguments. To report issues or request
 features, see [CONTRIBUTING.md](CONTRIBUTING.md).

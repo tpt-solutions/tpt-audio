@@ -2,7 +2,8 @@
 
 A session is the editing state of a project: tracks, clips, assets, and
 metadata. It is saved as pretty-printed JSON by `Session::save` and read back
-by `Session::load`, or by the `tpt-av` CLI (`validate`, `render`).
+by `Session::load`. The `tpt-av` CLI (`validate`, `render`), the Python
+bindings, and the C ABI read and write the same format.
 
 ## Why the format is reviewable
 
@@ -41,6 +42,9 @@ asset paths against the current directory.
 | :--- | :--- | :--- |
 | (no field) | Pre-release builds | Loads as version 1. |
 | `1` | This build | Current. |
+
+`Session::load` rejects version `0` and any version newer than this build
+supports. Upgrade `tpt-av-audio-timeline` to open a newer file.
 
 A change that old readers would misread bumps `format_version`. Changes that
 are safe for old readers (new optional fields with defaults) keep the version.

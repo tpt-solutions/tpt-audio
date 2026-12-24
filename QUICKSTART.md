@@ -6,10 +6,14 @@ app now lives in its own repository,
 
 ## Requirements
 
-- Rust 1.75+ (edition 2021)
+- Rust 1.75+ (edition 2021) for the default build
+- Rust 1.85+ if you enable the `clap` feature (its `clack-host` dependency
+  needs a newer compiler)
 - Windows: no extra setup (WASAPI backend)
-- Linux: PipeWire running with `pw-dump` for device enumeration
-  (typically `pipewire` + `wireplumber` packages)
+- Linux: PipeWire running, with `pw-dump` for device enumeration and `pw-cat`
+  for stream playback and capture (typically `pipewire` + `wireplumber`
+  packages, plus `pw-cat` from the PipeWire tools)
+- macOS: CoreAudio backend
 - No audio device needed for offline rendering or tests (`NullBackend`)
 
 ## Build & test
@@ -22,6 +26,10 @@ cargo test --all
 The real-time safety audit runs as part of `cargo test`
 (`tpt-av-audio-core/tests/rt_safety.rs`) and fails the build if the audio
 path ever allocates.
+
+On Linux, `tpt-av-audio-io` has an end-to-end PipeWire test that plays a tone
+to a null sink and records it from the sink monitor. It needs a running
+PipeWire daemon; it is not yet verified in CI.
 
 ## Use as a library
 
@@ -88,17 +96,44 @@ Force the device-free sink (CI, headless machines) with
 
 ## Decoding with tpt-cadence
 
-Audio decoding goes through the [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence)
-codec suite. It is wired in behind a feature with path dependencies on a
-sibling checkout (`../tpt-cadence`):
+Audio decoding can go through the [`tpt-cadence`](https://github.com/tpt-solutions/tpt-cadence)
+codec suite. It is an opt-in feature, and the codec crates are GitHub git
+dependencies (no sibling checkout needed):
 
 ```bash
 cargo test  --all --features tpt-av-audio/cadence   # WAV + AIFF + FLAC via cadence
-cargo test  --all                                   # built-in WAV-only fallback, no sibling needed
+cargo test  --all                                   # built-in WAV-only decoder
 ```
 
-Once cadence is pushed to GitHub, swap the path dependencies in the root
-`Cargo.toml` for git dependencies and make `cadence` a default feature.
+Without the feature, AIFF and FLAC are unavailable. Cargo still fetches the
+git dependency to resolve the lockfile, so a GitHub fetch happens even with
+the feature off.
+
+## CLAP plugin hosting
+
+CLAP plugins can be loaded as nodes in the graph (`ClapPluginNode`, via
+`clack-host`). The feature is off by default:
+
+```bash
+cargo build --workspace --features tpt-av-audio/clap
+cargo run -p tpt-av-audio --example cookbook_clap_host --features clap -- path/to/plugin.clap
+```
+
+The loader takes the first plugin in a `.clap` bundle. Plugin discovery uses
+`CLAP_PATH` plus the per-OS default search paths. VST3 is not supported: the
+Steinberg SDK's GPLv3-or-proprietary license conflicts with this workspace's
+MIT/Apache-2.0-only dependency policy.
+
+## C ABI
+
+`tpt-av-audio-ffi` builds a C-callable library. Its header is
+`tpt-av-audio-ffi/include/tpt_av_audio.h`, generated with cbindgen.
+
+```bash
+cargo build --release -p tpt-av-audio-ffi
+```
+
+The C ABI exposes waveform overviews, decode workers, and CLAP plugins.
 
 ## License
 
