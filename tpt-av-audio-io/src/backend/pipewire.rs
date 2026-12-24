@@ -158,9 +158,12 @@ fn pw_dump_nodes() -> Result<Vec<Value>, AudioError> {
         .collect())
 }
 
-/// Formats the `pw-cat` raw-mode arguments for `config`.
-fn pw_cat_args(config: StreamConfig, record: bool) -> Vec<String> {
-    vec![
+/// Formats the full `pw-cat` raw-mode argument list for `config`, including
+/// the optional `--target` and the trailing `-` operand. `pw-cat` exits with a
+/// usage error unless a file operand is present; `-` selects stdin (playback)
+/// or stdout (record).
+fn pw_cat_args(config: StreamConfig, record: bool, target: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = vec![
         (if record { "--record" } else { "--playback" }).into(),
         "--raw".into(),
         "--format=f32".into(),
@@ -173,7 +176,13 @@ fn pw_cat_args(config: StreamConfig, record: bool) -> Vec<String> {
             "{}ms",
             config.buffer_size as u64 * 1_000 / config.sample_rate.max(1) as u64
         ),
-    ]
+    ];
+    if let Some(t) = target {
+        args.push("--target".into());
+        args.push(t.to_string());
+    }
+    args.push("-".into());
+    args
 }
 
 /// Resolves the `pw-cat` binary, tolerating a missing install.
@@ -210,11 +219,7 @@ impl PwCatWriter {
             ));
         }
 
-        let mut args = pw_cat_args(config, false);
-        if let Some(t) = target {
-            args.push("--target".into());
-            args.push(t.to_string());
-        }
+        let args = pw_cat_args(config, false, target);
 
         let mut child = Command::new("pw-cat")
             .args(&args)
@@ -352,11 +357,7 @@ impl PwCatReader {
             ));
         }
 
-        let mut args = pw_cat_args(config, true);
-        if let Some(t) = target {
-            args.push("--target".into());
-            args.push(t.to_string());
-        }
+        let args = pw_cat_args(config, true, target);
 
         let mut child = Command::new("pw-cat")
             .args(&args)
@@ -522,6 +523,7 @@ mod tests {
                 buffer_size: 480,
             },
             false,
+            None,
         );
         assert!(args.contains(&"--playback".to_string()));
         assert!(args.contains(&"--raw".to_string()));
@@ -537,8 +539,22 @@ mod tests {
                 buffer_size: 441,
             },
             true,
+            None,
         );
         assert!(record_args.contains(&"--record".to_string()));
         assert!(record_args.contains(&"10ms".to_string()));
+    }
+
+    #[test]
+    fn pw_cat_args_end_with_stdio_operand_after_target() {
+        // Regression: pw-cat exits with a usage error unless a file operand
+        // (`-`) is present, so every spawn must end with it.
+        let cfg = StreamConfig::default_output();
+        let no_target = pw_cat_args(cfg, false, None);
+        assert_eq!(no_target.last().map(String::as_str), Some("-"));
+
+        let with_target = pw_cat_args(cfg, true, Some("42"));
+        let n = with_target.len();
+        assert_eq!(&with_target[n - 3..], &["--target", "42", "-"]);
     }
 }
