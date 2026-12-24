@@ -322,7 +322,12 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   suite, and a C smoke test built with gcc against the DLL. CI checks the header for drift and builds the
   smoke test on Linux, macOS, and Windows (MSVC), but those CI jobs have not run yet. Not exposed yet:
   waveform overviews, decode workers, and plugins.
-- [ ] **Python (pyo3) bindings** for podcast tooling.
+- [~] **Python bindings** (`tpt-av-audio-py`, module `tpt_av_audio`, PyO3 + maturin, abi3-py39). Done:
+  `Session`, `Engine` (pull-mode `render()` returning numpy float32, or filling `out=`), `convert`,
+  `inspect`, `Format`, and exceptions mapped to `ValueError`, `KeyError`, `OSError`, and `TpAvError`.
+  The GIL is released during rendering and decoding. Fifteen pytest tests pass against a locally built
+  wheel. CI builds and tests the wheel on all three OSes, but that job has not run yet. PyPI publishing is
+  excluded.
 - [~] **`tpt-av` CLI**: `inspect`, `convert`, `validate` (session JSON checks), and `render`
   (session JSON to WAV) are done. Still open: loudness (LUFS) in `inspect`. LUFS needs K-weighting
   and gating, and should be checked against the EBU Tech 3341 test vectors before it is trusted.

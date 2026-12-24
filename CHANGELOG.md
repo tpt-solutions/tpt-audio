@@ -62,6 +62,14 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   Every entry point catches panics. A C smoke test is compiled and run in CI on Linux, macOS, and
   Windows, and CI fails if the header is stale.
 
+- **Python bindings** (`tpt-av-audio-py`, module `tpt_av_audio`): `Session`, a pull-mode `Engine`
+  whose `render()` returns a numpy `float32` block (or fills `out=`), `convert`, `inspect`, and a
+  `Format` enum. Built with PyO3 and maturin as one abi3-py39 wheel. The GIL is released during
+  rendering and decoding. Errors map to `ValueError`, `KeyError`, `OSError`, and `TpAvError`. Not
+  published to PyPI. The crate sits outside the main Cargo workspace.
+- **`session_problem_counts`** in the facade: the validation logic now lives in one place, shared by the
+  C ABI and the Python bindings.
+
 ### Fixed — review pass 2
 - **WAV export past 4 GiB** wrote a corrupt header (the byte counter overflowed a `u32`).
   Writes past the RIFF limit now return an error. RF64 output is not yet implemented.
