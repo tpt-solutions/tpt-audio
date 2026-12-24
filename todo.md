@@ -139,7 +139,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `HostedPlugin` as an `AudioNode` for the core graph — lives in the
   umbrella crate, not `tpt-av-audio-core`, to avoid a core→plugin-crate
   dependency. Still open: GUI hosting, and sample-accurate events are
-  verified only by unit tests (no real plugin binary is exercised in CI).
+  verified only by unit tests. A real fixture binary is loaded in CI, but it has no parameters or
+  notes, so event delivery is not exercised against a real plugin.
   Dropping a `ClapPluginNode` must happen on the loading thread. CI: `clap` feature job in `.github/workflows/ci.yml`
   (stable toolchain only — clack-host's MSRV 1.85 exceeds this workspace's
   1.75 floor, so it's excluded from the `msrv` job).
@@ -248,12 +249,12 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   `0.2.0`, since nothing has been released.
 - [x] **Uncommitted debug code**: `tpt-av-audio-io/tests/os_backend.rs` `diagnose_pw_dump` was
   marked TEMPORARY. It is no longer in the repo (checked 2026-12-25), so nothing remains to remove.
-- [ ] **CLAP host passes the wrong audio buffer layout** (found by the fixture). `clap-sys` 0.5.0 and
-  0.6.0 declare `clap_audio_buffer.data32`/`data64` as two fields. The CLAP header makes them a union.
-  Real plugins read `channel_count` from the null `data64` slot, see zero channels, and process
-  nothing. Reproduce with `TPT_CLAP_GAIN_FIXTURE=<clap-gain .clap> cargo test -p tpt-av-audio-plugin
-  --features clap -- --ignored`. Options: move to a clack-host release that uses the union, or
-  bypass clack's buffer type for the audio ports.
+- [x] **CLAP host passed the wrong audio buffer layout** (found by the fixture). `clap-sys` 0.5.0 and
+  0.6.0 declare `clap_audio_buffer.data32`/`data64` as two fields, but the CLAP header makes them a
+  union. Real plugins saw zero channels and processed nothing. Fixed in `clap_host.rs`: `process` now
+  calls the plugin's entry point through the host's own header-correct `RawAudioBuffer`/`RawProcess`.
+  clack-host still handles loading, activation, and events. `clap_fixture` passes against the real
+  binary. No clack-host release (latest 0.2.0) fixes this upstream, so the local workaround stays until one does.
 - [x] **CI pins are inconsistent**: all `actions/checkout` pins are now `@v7` (`v7.0.1` is the
   latest release). Not yet confirmed by a CI run.
 
@@ -285,10 +286,9 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   hashes a fixed PCM16 render (FNV-1a) and asserts it. The reference uses only `+ - * /`, so it
   should not vary across platforms. Not yet confirmed on the Linux or macOS CI runners.
 - [ ] **End-to-end PipeWire stream test** in CI (only `pw_cat_args` unit tests exist today).
-- [~] **Real CLAP plugin fixture**: `tpt-av-audio-plugin/tests/fixtures/clap-gain` is a standalone
-  gain plugin that follows the CLAP C ABI. `tests/clap_fixture.rs` loads it through the host. The test
-  is `#[ignore]`d and not in CI, because it exposes the buffer-layout bug below. Wire it into the
-  `clap` CI job once that bug is fixed.
+- [x] **Real CLAP plugin fixture**: `tpt-av-audio-plugin/tests/fixtures/clap-gain` is a standalone
+  gain plugin that follows the CLAP C ABI. `tests/clap_fixture.rs` loads it through the host. The
+  `clap` CI job builds it and sets `TPT_CLAP_GAIN_FIXTURE`. CI has not run this yet.
 
 ### Missing features
 - [x] **RF64 export** for outputs above 4 GiB. `Container::Rf64` writes a `ds64` chunk. The offline
