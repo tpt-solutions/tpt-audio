@@ -325,8 +325,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   symphonia, and kira. Linked from the README.
 - [x] **Issue templates** in `.github/ISSUE_TEMPLATE/` (bug report, feature request, blank issues
   disabled), matching the fields CONTRIBUTING.md asks for.
-- [ ] **Revisit the issues-only contribution policy** (CONTRIBUTING.md, README). This is the largest
-  adoption barrier for an open-source library; it is the maintainer's decision.
+- [x] **Revisit the issues-only contribution policy** (CONTRIBUTING.md, README). Decided: keep issues only.
+  The maintainer made this call; it stays as is.
 - [ ] **Add crates.io and docs.rs badges** after publishing.
 
 ### Innovation (candidates)

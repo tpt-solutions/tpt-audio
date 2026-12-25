@@ -15,7 +15,7 @@ Each crate must be live on crates.io before any crate that depends on it can be 
 | `tpt-av-audio-plugin` | yes | not verifiable yet | `tpt-av-audio-timeline`, `tpt-av-audio-utils` |
 | `tpt-av-audio-core` | yes | not verifiable yet | `timeline`, `io` (dev-dep), `utils` |
 | `tpt-av-audio` (facade) | yes | not verifiable yet | `core`, `io`, `plugin`, `timeline`, `utils` |
-| `tpt-av-audio-ffi` | **decide** | not verifiable yet | the facade. Surface complete as of 2026-12-25; publish decision still open (see Open decisions) |
+| `tpt-av-audio-ffi` | no (`publish = false`) | n/a | n/a. C consumers get the library and header from GitHub release artifacts (see Open decisions) |
 | `tpt-av-audio-web` | no (`publish = false`) | n/a | n/a |
 | `tpt-av-audio-py` | no (`publish = false`, own workspace) | n/a | n/a |
 
@@ -45,7 +45,7 @@ Other checks from the same run:
 
 ## Open decisions
 
-- [ ] **`tpt-av-audio-ffi`: publish or not?** It has no `publish = false`, but the todo publish list omits it. The surface is now complete (overviews, decode workers, plugins), so that reason to hold back is gone. What remains: publishing 0.1.0 freezes the exported C symbols under semver, and a C library gains little from crates.io, since C users need the header and the built library. Decide before tagging.
+- [x] **`tpt-av-audio-ffi`: publish or not?** Decided: not published. It is marked `publish = false`. Publishing 0.1.0 would freeze the exported C symbols under semver, and a C library gains little from crates.io, since C users need the header and the built library. Those ship as GitHub release artifacts. Revisit once the C plugin section runs in CI.
 - [ ] **Confirm the cadence 0.1.0 crates on crates.io match the git revision core was built against.** Core's `cadence` feature builds against the git dependency, while published core will use the registry 0.1.0. Build core with `--features cadence` against the registry crates before publishing core.
 - [ ] **Update `todo.md`:** the item "Publish the `tpt-av-cadence-*` crates first" is stale, since they are already published. The publish-order note also needs fixing (see below).
 
@@ -59,7 +59,7 @@ The todo's order (utils → timeline → core → io → plugin → facade) look
 4. [ ] `tpt-av-audio-plugin`
 5. [ ] `tpt-av-audio-core`
 6. [ ] `tpt-av-audio` (facade)
-7. [ ] `tpt-av-audio-ffi` (only if the open decision above says publish)
+7. [-] `tpt-av-audio-ffi`: not published (`publish = false`, see Open decisions)
 
 Do not run step 1 until the dry run in the "Pre-flight" section passes for everything you plan to publish.
 
@@ -86,7 +86,6 @@ cargo publish -p tpt-av-audio-io
 cargo publish -p tpt-av-audio-plugin
 cargo publish -p tpt-av-audio-core
 cargo publish -p tpt-av-audio
-# cargo publish -p tpt-av-audio-ffi   # only if decided
 ```
 
 Before each real publish, re-run `cargo publish --dry-run -p <crate>` to confirm it passes now that its dependencies are live.

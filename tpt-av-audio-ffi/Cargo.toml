@@ -7,6 +7,9 @@ authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 description = "C ABI for the tpt-audio engine: sessions, offline render and convert, and a pull-model real-time engine"
+# Not published to crates.io: the C ABI would be frozen under semver at 0.1.0.
+# C consumers get the library and header from GitHub release artifacts instead.
+publish = false
 readme = "README.md"
 keywords = ["audio", "ffi", "c", "daw"]
 categories = ["multimedia::audio", "api-bindings"]
