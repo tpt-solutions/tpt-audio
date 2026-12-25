@@ -9,12 +9,12 @@ Each crate must be live on crates.io before any crate that depends on it can be 
 
 | Crate | Publish? | Dry run (2026-12-25) | Blocked by |
 |---|---|---|---|
-| `tpt-av-audio-utils` | yes | **PASS**: packages, verifies, builds | nothing |
-| `tpt-av-audio-timeline` | yes | not verifiable yet | `tpt-av-audio-utils` on crates.io |
-| `tpt-av-audio-io` | yes | not verifiable yet | `tpt-av-audio-utils` on crates.io |
-| `tpt-av-audio-plugin` | yes | not verifiable yet | `tpt-av-audio-timeline`, `tpt-av-audio-utils` |
-| `tpt-av-audio-core` | yes | not verifiable yet | `timeline`, `io` (dev-dep), `utils` |
-| `tpt-av-audio` (facade) | yes | not verifiable yet | `core`, `io`, `plugin`, `timeline`, `utils` |
+| `tpt-av-audio-utils` | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
+| `tpt-av-audio-timeline` | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
+| `tpt-av-audio-io` | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
+| `tpt-av-audio-plugin` | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
+| `tpt-av-audio-core` | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
+| `tpt-av-audio` (facade) | yes | **PUBLISHED 0.1.0** (2026-12-25) | n/a |
 | `tpt-av-audio-ffi` | no (`publish = false`) | n/a | n/a. C consumers get the library and header from GitHub release artifacts (see Open decisions) |
 | `tpt-av-audio-web` | no (`publish = false`) | n/a | n/a |
 | `tpt-av-audio-py` | no (`publish = false`, own workspace) | n/a | n/a |
@@ -53,12 +53,12 @@ Other checks from the same run:
 
 The todo's order (utils → timeline → core → io → plugin → facade) looks wrong. `tpt-av-audio-core` lists `tpt-av-audio-io` as a dev-dependency, which should also need to be on the registry before core can be verified. I have not tested this; confirm when core's dry run becomes possible. The order below puts io before core. The facade also depends on `tpt-av-audio-plugin` as an optional dependency and as a dev-dependency, so plugin comes before the facade too:
 
-1. [ ] `tpt-av-audio-utils`
-2. [ ] `tpt-av-audio-timeline`
-3. [ ] `tpt-av-audio-io`
-4. [ ] `tpt-av-audio-plugin`
-5. [ ] `tpt-av-audio-core`
-6. [ ] `tpt-av-audio` (facade)
+1. [x] `tpt-av-audio-utils` (2026-12-25)
+2. [x] `tpt-av-audio-timeline` (2026-12-25)
+3. [x] `tpt-av-audio-io` (2026-12-25)
+4. [x] `tpt-av-audio-plugin` (2026-12-25)
+5. [x] `tpt-av-audio-core` (2026-12-25)
+6. [x] `tpt-av-audio` (facade) (2026-12-25; first attempt hit crates.io's new-crate rate limit (429) and succeeded on retry about 4 minutes later)
 7. [-] `tpt-av-audio-ffi`: not published (`publish = false`, see Open decisions)
 
 Do not run step 1 until the dry run in the "Pre-flight" section passes for everything you plan to publish.
@@ -104,3 +104,4 @@ Before each real publish, re-run `cargo publish --dry-run -p <crate>` to confirm
 |---|---|---|
 | 2026-12-25 | utils PASS; other crates blocked on upstream | first dry run. Git-only dev-dep is not a blocker. Cadence already published. |
 | 2026-12-25 | pre-flight: fmt, clippy, test, deny, audit all PASS | cadence feature checked against registry crates (see Open decisions). |
+| 2026-12-25 | all six publishable crates PUBLISHED at 0.1.0, in order utils, timeline, io, plugin, core, facade | each dry run passed right before its publish. Facade was rate-limited (429) once; retried after the limit lifted. Release commit on `release/0.1.0`, not yet pushed or tagged. |
