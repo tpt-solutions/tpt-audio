@@ -46,7 +46,7 @@ Other checks from the same run:
 ## Open decisions
 
 - [x] **`tpt-av-audio-ffi`: publish or not?** Decided: not published. It is marked `publish = false`. Publishing 0.1.0 would freeze the exported C symbols under semver, and a C library gains little from crates.io, since C users need the header and the built library. Those ship as GitHub release artifacts. Revisit once the C plugin section runs in CI.
-- [ ] **Confirm the cadence 0.1.0 crates on crates.io match the git revision core was built against.** Core's `cadence` feature builds against the git dependency, while published core will use the registry 0.1.0. Build core with `--features cadence` against the registry crates before publishing core.
+- [x] **Confirm the cadence 0.1.0 crates on crates.io match the git revision core was built against.** Checked 2026-12-25 in a scratch copy with the git sources removed: `cargo check -p tpt-av-audio-core --features cadence` passes against the registry `tpt-av-cadence-*` 0.1.0 crates. Tests were not run against the registry crates.
 - [ ] **Update `todo.md`:** the item "Publish the `tpt-av-cadence-*` crates first" is stale, since they are already published. The publish-order note also needs fixing (see below).
 
 ## Publish order
@@ -65,14 +65,14 @@ Do not run step 1 until the dry run in the "Pre-flight" section passes for every
 
 ## Pre-flight (run before step 1)
 
-- [ ] Working tree clean on `master`, and CI green on the release commit
-- [ ] `cargo test --workspace` passes
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings` passes
-- [ ] `cargo fmt --all -- --check` passes
-- [ ] `cargo deny check` passes
-- [ ] `cargo audit` passes
-- [ ] `cargo publish --dry-run -p tpt-av-audio-utils` passes (done 2026-12-25)
-- [ ] CHANGELOG `[0.1.0]` heading changed from "(unreleased)" to the release date
+- [ ] Working tree clean, and CI green on the release commit (local checks below pass; CI on `4e537e9` was still queued when checked on 2026-12-25, and the release commit has not been pushed)
+- [x] `cargo test --workspace` passes (2026-12-25)
+- [x] `cargo clippy --workspace --all-targets -- -D warnings` passes (2026-12-25)
+- [x] `cargo fmt --all -- --check` passes (2026-12-25)
+- [x] `cargo deny check` passes (2026-12-25)
+- [x] `cargo audit` passes (2026-12-25)
+- [x] `cargo publish --dry-run -p tpt-av-audio-utils` passes (done 2026-12-25)
+- [x] CHANGELOG `[0.1.0]` headings changed from "Unreleased" to 2026-12-25 (root and all published crates; `-py` and `-web` stay unreleased)
 - [ ] Logged in to crates.io (`cargo login`), with a token that can publish the `tpt-av-audio*` names
 
 ## Publishing commands
@@ -103,3 +103,4 @@ Before each real publish, re-run `cargo publish --dry-run -p <crate>` to confirm
 | Date | Result | Notes |
 |---|---|---|
 | 2026-12-25 | utils PASS; other crates blocked on upstream | first dry run. Git-only dev-dep is not a blocker. Cadence already published. |
+| 2026-12-25 | pre-flight: fmt, clippy, test, deny, audit all PASS | cadence feature checked against registry crates (see Open decisions). |

@@ -5,7 +5,7 @@ All notable changes to this crate are documented here. See the
 and the versioning scheme (all crates in this workspace share one version
 number).
 
-## [0.1.0] — Unreleased
+## [0.1.0] — 2026-12-25
 
 ### Added
 - CoreAudio backend (macOS): AUHAL playback and capture with HAL device enumeration, replacing the stub. Uses a lock-free `SampleRing` between the driver thread and the audio callback. Type-checked and clippy-clean for `x86_64-apple-darwin`; not yet run on macOS hardware.

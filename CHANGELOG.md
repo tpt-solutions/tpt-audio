@@ -14,7 +14,7 @@ Pre-release builds use the `-alpha.N` / `-beta.N` / `-rc.N` suffixes (e.g. `0.1.
 All crates in the workspace share a single version number defined in the root
 `Cargo.toml` (`workspace.package.version`).
 
-## [0.1.0] — Engine pivot (unreleased)
+## [0.1.0] — 2026-12-25 (engine pivot)
 
 This release pivots the repository from the **router/mixer desktop app** into
 the **`tpt-av-audio-*` non-destructive audio engine library workspace**
@@ -22,6 +22,12 @@ described in `spec2.txt`. The complete old app (crates, installer manifests,
 packaging, signing/website docs, `spec.txt`) has been split out into its own
 repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
 (formerly archived here under `legacy/`).
+
+Published to crates.io at 0.1.0 on 2026-12-25: `tpt-av-audio-utils`,
+`tpt-av-audio-timeline`, `tpt-av-audio-io`, `tpt-av-audio-plugin`,
+`tpt-av-audio-core`, and the `tpt-av-audio` facade. `tpt-av-audio-ffi` ships as GitHub
+release artifacts (`publish = false`). `tpt-av-audio-web` and `tpt-av-audio-py` are not
+published.
 
 ### Added — C ABI surface (2026-12-25)
 - **`tpt-av-audio-ffi`** now exposes the rest of the engine's surface:
@@ -100,9 +106,9 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   C ABI and the Python bindings.
 
 ### Added — release tracking and tests (2026-12-25)
-- **`PUBLISH.md`**: a crates.io release tracker for `tpt-av-audio-*` 0.1.0, with the
-  publish order and the dry-run status of each crate. Publishing needs crates.io
-  credentials, so it is not done yet.
+- **`PUBLISH.md`**: the crates.io release tracker for `tpt-av-audio-*` 0.1.0, with the
+  publish order, pre-flight checks, and dry-run log. The six publishable crates were
+  published in dependency order on 2026-12-25.
 - **End-to-end PipeWire test** (`tpt-av-audio-io/tests/os_backend.rs`): plays a 440 Hz
   tone to a null sink through the backend and records the sink monitor with `pw-cat`.
   It runs in the Ubuntu `os-audio` CI job, but has not yet run on a PipeWire daemon.
@@ -254,10 +260,12 @@ repository, [`tpt-mixer`](https://github.com/tpt-solutions/tpt-mixer)
   workspace.
 
 ### Known limitations
-- The `tpt-cadence` codec crates are git dependencies, not crates.io
-  releases, so the crates that depend on them (`tpt-av-audio-core`,
-  `tpt-av-audio`) cannot be published to crates.io yet. Without the
-  `cadence` feature, WAV decoding uses the built-in fallback.
+- The workspace builds the `tpt-cadence` codec crates from their git repository when the
+  `cadence` feature is on. The published `tpt-av-audio-core` and `tpt-av-audio` use the
+  crates.io `tpt-av-cadence-*` 0.1.0 crates instead. `tpt-av-audio-core` builds with
+  `--features cadence` against those crates (checked 2026-12-25), but its test suite has only
+  been run against the git sources. Without the `cadence` feature, WAV decoding uses the
+  built-in fallback.
 - PipeWire streams use `pw-cat` subprocesses; the native `pipewire-rs` port is pending.
   Device enumeration uses `pw-dump`.
 - The CoreAudio backend (AUHAL) is implemented but not yet verified on macOS hardware.

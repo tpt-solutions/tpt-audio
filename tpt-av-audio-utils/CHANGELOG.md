@@ -5,7 +5,7 @@ All notable changes to this crate are documented here. See the
 and the versioning scheme (all crates in this workspace share one version
 number).
 
-## [0.1.0] — Unreleased
+## [0.1.0] — 2026-12-25
 
 ### Added
 - `flac`: a dependency-free FLAC encoder for 16- and 24-bit PCM, 1 to 8 channels. Frames use
