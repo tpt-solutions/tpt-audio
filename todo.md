@@ -274,7 +274,8 @@ Dual-licensed MIT / Apache-2.0 — TPT Solutions
   cadence is opt-in (matching the facade's documented behaviour). The README was corrected. Cargo
   still fetches the tpt-cadence git dependency to resolve the lockfile, so a GitHub fetch remains
   until the cadence crates are on crates.io.
-- [ ] **Add a `cargo publish --dry-run` CI job** so publish blockers show up before release day.
+- [x] **Add a `cargo publish --dry-run` CI job** so publish blockers show up before release day.
+  The `publish-dry-run` matrix job covers `tpt-av-audio-utils`. Add each crate to the matrix once its dependencies are on crates.io.
 - [ ] **Automate releases** with release-plz or cargo-release, triggered by tags.
 - [ ] **Add `cargo-semver-checks` to CI** to catch breaking public API changes.
 

@@ -197,6 +197,31 @@ jobs:
       - name: cargo-deny (licenses, advisories, bans, sources)
         uses: EmbarkStudios/cargo-deny-action@v2
 
+  # Catches publish blockers before release day: missing metadata, files that
+  # would be packaged wrongly, and dependency versions that do not exist on
+  # crates.io. Each crate can only pass once its upstream crates are live on
+  # crates.io, so list a crate here only after its dependencies are published.
+  # The publish order is in PUBLISH.md.
+  publish-dry-run:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - tpt-av-audio-utils
+          # Add in dependency order once the upstream crates are on crates.io:
+          # tpt-av-audio-timeline, tpt-av-audio-io, tpt-av-audio-plugin,
+          # tpt-av-audio-core, tpt-av-audio
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Dry-run publish ${{ matrix.package }}
+        run: cargo publish --dry-run -p ${{ matrix.package }}
+
   msrv:
     runs-on: ubuntu-latest
 

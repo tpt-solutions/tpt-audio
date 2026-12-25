@@ -97,7 +97,7 @@ Before each real publish, re-run `cargo publish --dry-run -p <crate>` to confirm
 - [ ] Add crates.io and docs.rs badges to the README (todo item)
 - [ ] Check each crate page and docs.rs build on crates.io
 - [ ] Tick the publish items in `todo.md` and note the release date
-- [ ] Add a `cargo publish --dry-run` CI job so publish blockers show up before release day (todo item)
+- [x] Add a `cargo publish --dry-run` CI job so publish blockers show up before release day (todo item). The `publish-dry-run` job in `.github/workflows/ci.yml` covers `tpt-av-audio-utils`; add each later crate to its matrix after the crate above it is live.
 
 ## Dry-run log
 
